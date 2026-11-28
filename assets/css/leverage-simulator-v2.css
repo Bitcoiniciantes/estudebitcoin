@@ -169,3 +169,29 @@
   #leverage-simulator-v2 .lv2-orders .lv2-delete{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle}
   #leverage-simulator-v2 .lv2-orders td:nth-child(5) select.lv2-status{width:130px;max-width:100%;margin:0 auto;display:block}
 }
+
+/* Cabeçalho do simulador: cotação compacta e independente dos demais cards. */
+#leverage-simulator-v2 .lv2-header h2{margin:6px 0 0}
+#leverage-simulator-v2 .lv2-market{display:inline-flex;align-items:center;gap:14px;width:max-content;max-width:100%;padding:9px 17px 8px 13px;border:1px solid #00d995;border-radius:16px;background:linear-gradient(135deg,#071b26,#041018);text-align:left;box-sizing:border-box}
+#leverage-simulator-v2 .lv2-market-icon{display:grid;place-items:center;flex:0 0 auto;width:45px;height:45px;border-radius:50%;background:#f7931a;color:#fff;font-family:Arial,sans-serif;font-size:45px;font-weight:700;line-height:1}
+#leverage-simulator-v2 .lv2-market-data{display:flex;flex-direction:column;min-width:0;padding-left:16px;border-left:1px solid rgba(222,241,245,.56)}
+#leverage-simulator-v2 .lv2-market .lv2-market-symbol{display:block;color:#f5f8fc;font-size:14px;line-height:1.05;font-weight:900}
+#leverage-simulator-v2 .lv2-market strong{margin-top:2px;color:#ffae00;font-weight:900;white-space:nowrap}
+#leverage-simulator-v2 .lv2-market-meta{display:flex;align-items:center;gap:12px;margin-top:4px;white-space:nowrap}
+#leverage-simulator-v2 .lv2-market small{display:block;font-size:19.2px;font-weight:800}
+#leverage-simulator-v2 .lv2-market .is-live{color:#00eaa0}
+#leverage-simulator-v2 .lv2-market-change.is-up{color:#00eaa0}
+#leverage-simulator-v2 .lv2-market-change.is-down{color:#ff7884}
+#leverage-simulator-v2 .lv2-market-change:not(.is-up):not(.is-down){color:#7f95a8}
+@media (min-width:851px){
+  #leverage-simulator-v2 .lv2-market small{font-size:15.36px}
+}
+@media (max-width:540px){
+  #leverage-simulator-v2 .lv2-header{align-items:flex-start}
+  #leverage-simulator-v2 .lv2-market{gap:9px;padding:7px 11px 7px 9px;border-radius:12px}
+  #leverage-simulator-v2 .lv2-market-icon{width:35px;height:35px;font-size:34.5px}
+  #leverage-simulator-v2 .lv2-market-data{padding-left:10px}
+  #leverage-simulator-v2 .lv2-market-meta{gap:8px;margin-top:3px}
+  #leverage-simulator-v2 .lv2-market .lv2-market-symbol{font-size:12px!important}
+  #leverage-simulator-v2 .lv2-market small{font-size:15.6px!important}
+}
