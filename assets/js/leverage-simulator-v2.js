@@ -103,16 +103,86 @@
   function formatInputs(){ if(!root)return; var f=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}); var d=root.querySelector('[data-top="deposit"]'); if(d)d.value=f.format(state.deposit); root.querySelectorAll('tbody tr').forEach(function(row){var o=state.orders.filter(function(x){return x.id===row.dataset.id;})[0];if(!o)return;var p=row.querySelector('[data-f="price"]'),v=row.querySelector('[data-f="value"]');if(p)p.value=f.format(o.price);if(v)v.value=f.format(o.value);}); }
   function layoutMarkers(){
     var scale=root&&root.querySelector('.lv2-scale'); if(!scale||!scale.clientWidth)return;
-    var markers=Array.from(scale.querySelectorAll('.lv2-marker')), ends=[], heights=[], w=scale.clientWidth;
-    markers.sort(function(a,b){return Number(a.dataset.pos)-Number(b.dataset.pos);});
-    markers.forEach(function(el){var width=el.offsetWidth, anchor=Number(el.dataset.pos)*w/100, left=Math.max(width/2,Math.min(w-width/2,anchor));var lane=0;
-      while(ends[lane]!=null&&left-width/2<ends[lane]+4)lane++;
-      ends[lane]=left+width/2; heights[lane]=Math.max(heights[lane]||0,el.offsetHeight);el.dataset.lane=lane;
-      el.style.left=left+'px'; el.style.setProperty('--anchor',(anchor-left+width/2)+'px');
+    var markers=Array.from(scale.querySelectorAll('.lv2-marker')), w=scale.clientWidth;
+    if(!markers.length)return;
+    var items=markers.map(function(el){
+      var width=el.offsetWidth, h=el.offsetHeight;
+      var anchor=Number(el.dataset.pos)*w/100;
+      var price=Number(el.dataset.price); if(!Number.isFinite(price)) price=Number(el.dataset.pos);
+      var cls=el.className||'';
+      var pri = /(^|\s)liq(\s|$)/.test(cls)?0 : /(^|\s)now(\s|$)/.test(cls)?1 : 2;
+      var center=Math.max(width/2, Math.min(w-width/2, anchor));
+      return {el:el,width:width,h:h,anchor:anchor,price:price,pri:pri,center:center,level:-1};
     });
-    var tops=[], y=4;heights.forEach(function(h,i){tops[i]=y;y+=h+6;});var bar=y+10;
-    scale.style.setProperty('--bar-y',bar+'px');scale.style.height=(bar+23)+'px';
-    markers.forEach(function(el){var top=tops[Number(el.dataset.lane)];el.style.top=top+'px';el.style.setProperty('--line',Math.max(0,bar-top-el.offsetHeight)+'px');});
+    // Prioridade: liquidação e preço atual primeiro. Níveis uniformes, começando em 0.
+    items.sort(function(a,b){return a.pri-b.pri || b.price-a.price;});
+    var gapX=6, gapY=6, topPad=4;
+    var levelH=0;
+    for(var i=0;i<items.length;i++) levelH=Math.max(levelH, items[i].h);
+    var step=levelH+gapY;
+    var levels=[];
+    function boxFor(it, center){ return {L:center-it.width/2, R:center+it.width/2}; }
+    function overlapsAt(it, level, center){
+      var b=boxFor(it,center);
+      if(b.L<0 || b.R>w) return true;
+      for(var lv=0; lv<levels.length; lv++){
+        var arr=levels[lv];
+        for(var j=0;j<arr.length;j++){
+          var p=arr[j], pb=boxFor(p,p.center);
+          if(lv===level){ if(b.L < pb.R+gapX && b.R+gapX > pb.L) return true; }
+          if(lv < level && p.anchor >= b.L-1 && p.anchor <= b.R+1) return true;
+          if(level < lv && it.anchor >= pb.L-1 && it.anchor <= pb.R+1) return true;
+        }
+      }
+      return false;
+    }
+    function candidates(it){
+      var opts=[it.anchor, it.anchor+it.width/2-10, it.anchor-it.width/2+10];
+      var out=[], seen={};
+      for(var i=0;i<opts.length;i++){
+        var c=Math.max(it.width/2, Math.min(w-it.width/2, opts[i]));
+        var k=Math.round(c);
+        if(seen[k]) continue; seen[k]=1; out.push(c);
+      }
+      return out;
+    }
+    for(var i=0;i<items.length;i++){
+      var it=items[i], placed=false;
+      var cs=candidates(it);
+      for(var lv=0; lv<levels.length && !placed; lv++){
+        for(var c=0;c<cs.length;c++){
+          if(!overlapsAt(it,lv,cs[c])){ it.level=lv; it.center=cs[c]; levels[lv].push(it); placed=true; break; }
+        }
+      }
+      if(!placed){
+        var lv=levels.length; levels.push([]);
+        for(var c=0;c<cs.length;c++){
+          if(!overlapsAt(it,lv,cs[c])){ it.level=lv; it.center=cs[c]; levels[lv].push(it); placed=true; break; }
+        }
+        if(!placed){ it.level=lv; it.center=cs[0]; levels[lv].push(it); }
+      }
+    }
+    // Altura por níveis efetivamente utilizados.
+    var used=levels.length;
+    var bottom=topPad;
+    for(var lv=0; lv<levels.length; lv++){
+      var lh=0; for(var j=0;j<levels[lv].length;j++) lh=Math.max(lh, levels[lv][j].h);
+      bottom=Math.max(bottom, topPad + lv*step + lh);
+    }
+    var bar=bottom+10;
+    if(bar<30) bar=30;
+    scale.style.setProperty('--bar-y',bar+'px');
+    scale.style.height=(bar+23)+'px';
+    for(var lv=0; lv<levels.length; lv++){
+      for(var j=0;j<levels[lv].length;j++){
+        var it=levels[lv][j];
+        var top=topPad + lv*step;
+        it.el.style.left=it.center+'px';
+        it.el.style.top=top+'px';
+        it.el.style.setProperty('--anchor',(it.anchor-it.center+it.width/2)+'px');
+        it.el.style.setProperty('--line',Math.max(0,bar-top-it.h)+'px');
+      }
+    }
   }
   function card(label,value,cls,sub){return '<article class="lv2-card '+cls+'"><span>'+label+'</span><b>'+value+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</article>';}
   function thermometer(r){
@@ -121,7 +191,7 @@
     if(state.currentPrice>0)pts.push({p:state.currentPrice,t:'Preço atual',c:'now'});
     state.orders.forEach(function(o,i){if(o.price>0&&o.value>0)pts.push({p:o.price,t:String(i+1).padStart(2,'0'),c:o.status==='EXECUTED'?'done':'wait'});});
     var prices=pts.map(function(x){return x.p;});if(!prices.length)prices=[0,1];var lo=Math.min.apply(null,prices),hi=Math.max.apply(null,prices),pad=Math.max((hi-lo)*.09,1);lo-=pad;hi+=pad;
-    var markers=pts.map(function(x){var pos=(x.p-lo)/(hi-lo)*100;return '<span class="lv2-marker '+x.c+'" data-pos="'+pos+'" style="left:'+pos+'%"><b>'+x.t+'</b><small>'+money(x.p)+'</small></span>';}).join('');
+    var markers=pts.map(function(x){var pos=(x.p-lo)/(hi-lo)*100;return '<span class="lv2-marker '+x.c+'" data-pos="'+pos+'" data-price="'+x.p+'" style="left:'+pos+'%"><b>'+x.t+'</b><small>'+money(x.p)+'</small></span>';}).join('');
     var safe=r.ok&&r.validProjected&&r.liquidationDistancePct!=null&&r.liquidationDistancePct>=0;
     var dist=safe?r.liquidationDistancePct.toFixed(2).replace('.',',')+'%':'';
     return '<section class="lv2-panel lv2-thermo"><h3><svg viewBox="0 0 24 24"><path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a5 5 0 1 1-4 0Z"/><path d="M12 17v-5"/></svg>Termômetro de liquidação</h3><span>Distância da cotação atual até o preço de liquidação projetada</span><div class="lv2-scale '+(state.side==='SHORT'?'lv2-short':'')+'">'+markers+'<i></i></div><div class="lv2-thermo-foot">'+(safe?'<span>Distância até a liquidação: <b>'+dist+'</b> ('+money((state.side==='SHORT'?1:-1)*r.liquidationDistanceUsd)+')</span><strong>Margem de segurança: '+dist+'</strong>':'Margem de segurança indisponível para a grade projetada.')+'</div></section>';
