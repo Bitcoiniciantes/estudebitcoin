@@ -53,25 +53,40 @@
     var currentLiq = liquidation(current, x.deposit, x.side, x.mmr, x.costs);
     var projectedLiq = liquidation(projected, x.deposit, x.side, x.mmr, x.costs);
     var ordered = pending.slice().sort(function (a, b) { return x.side === 'SHORT' ? a.price - b.price : b.price - a.price; });
-    var running = executed.slice(), issue = null, steps = [];
+    var running = executed.slice(), issue = null, steps = [], orderLeverages = Object.create(null);
+    var currentLeverage = (current.quantity > 0 && equity > 0) ? (current.quantity * x.currentPrice) / equity : null;
     // A grade projetada começa na cotação atual, não em um preço já ultrapassado.
     var crossed = ordered.find(function (o) { return x.side === 'SHORT' ? o.price <= x.currentPrice : o.price >= x.currentPrice; });
     var currentBreach = current.quantity > 0 && (equity <= 0 || (currentLiq !== null && (x.side === 'SHORT' ? x.currentPrice >= currentLiq : x.currentPrice <= currentLiq)));
     if (currentBreach) issue = { orderId: null, reason: 'CURRENT_LIQUIDATION' };
     else if (crossed) issue = { orderId: crossed.id, reason: 'PRICE_REACHED' };
+    var blocked = !!issue;
     ordered.forEach(function (order) {
-      if (issue) return;
+      if (blocked) { orderLeverages[order.id] = { status: 'UNAVAILABLE' }; return; }
       var before = position(running), equityAtOrder = x.deposit + pnl(before, order.price, x.side) - x.costs;
       var liqBefore = liquidation(before, x.deposit, x.side, x.mmr, x.costs);
       var liquidationBeforeOrder = before.quantity > 0 && (x.side === 'SHORT' ? liqBefore !== null && liqBefore <= order.price : liqBefore !== null && liqBefore >= order.price);
       var after = position(running.concat([order]));
       var requiredMargin = after.value / x.leverage;
       var insufficientMargin = after.value > capacity || equityAtOrder < requiredMargin;
-      steps.push({ id: order.id, price: order.price, equity: equityAtOrder, requiredMargin: requiredMargin, liquidation: liqBefore, liquidationBeforeOrder: liquidationBeforeOrder, insufficientMargin: insufficientMargin });
-      if (liquidationBeforeOrder || insufficientMargin || equityAtOrder <= 0) issue = { orderId: order.id, reason: liquidationBeforeOrder || equityAtOrder <= 0 ? 'LIQUIDATION' : 'MARGIN' };
-      else running.push(order);
+      var leverageAfter = equityAtOrder > 0 ? (after.quantity * order.price) / equityAtOrder : null;
+      var step = { id: order.id, price: order.price, equity: equityAtOrder, requiredMargin: requiredMargin, liquidation: liqBefore, liquidationBeforeOrder: liquidationBeforeOrder, insufficientMargin: insufficientMargin, leverageAfter: leverageAfter, marketValueAfter: after.quantity * order.price };
+      steps.push(step);
+      if (liquidationBeforeOrder || insufficientMargin || equityAtOrder <= 0) {
+        issue = { orderId: order.id, reason: liquidationBeforeOrder || equityAtOrder <= 0 ? 'LIQUIDATION' : 'MARGIN' };
+        orderLeverages[order.id] = { status: 'UNAVAILABLE', leverage: leverageAfter };
+        blocked = true;
+      } else {
+        orderLeverages[order.id] = { status: 'OK', leverage: leverageAfter };
+        running.push(order);
+      }
     });
     if (!issue && projected.value > capacity) issue = { orderId: null, reason: 'MARGIN' };
+    // Se a grade ficou inviável por capacidade após o loop, pendentes viáveis antes precisam ser marcadas? 
+    // Mantém coerência: se issue global por MARGIN sem orderId, marca pendentes não executáveis como indisponíveis.
+    if (issue && issue.reason === 'MARGIN' && issue.orderId == null) {
+      ordered.forEach(function (o) { if (!orderLeverages[o.id]) orderLeverages[o.id] = { status: 'UNAVAILABLE' }; });
+    }
     var validProjected = !issue && drafts.length === 0;
     var liqDistance = validProjected && projectedLiq !== null ? (x.side === 'SHORT' ? (projectedLiq - x.currentPrice) / x.currentPrice : (x.currentPrice - projectedLiq) / x.currentPrice) * 100 : null;
     return {
@@ -79,7 +94,7 @@
       currentPnl: currentPnl, equity: equity, capacity: capacity, currentLiquidation: currentLiq,
       projectedLiquidation: validProjected ? projectedLiq : null, validProjected: validProjected,
       liquidationDistancePct: liqDistance, liquidationDistanceUsd: validProjected && projectedLiq !== null ? Math.abs(x.currentPrice - projectedLiq) : null,
-      issue: issue, steps: steps
+      issue: issue, steps: steps, orderLeverages: orderLeverages, currentLeverage: currentLeverage
     };
   }
   /*
