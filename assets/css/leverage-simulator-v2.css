@@ -1,0 +1,115 @@
+#leverage-simulator-v2{width:100%;color:#f5f8fc;font-family:"Instrument Sans",Arial,sans-serif}.lv2-shell{background:radial-gradient(circle at 78% 7%,#12334a55,transparent 27%),#040d16;border:1px solid #315d7d;border-radius:18px;padding:14px;box-shadow:0 12px 28px #0005}.lv2-header{display:flex;justify-content:space-between;align-items:flex-start;padding:0 0 12px}.lv2-header p{margin:0;color:#ffae00;font-size:14px;font-weight:900}.lv2-header h2{margin:2px 0 0;font-size:34px;line-height:1.05}.lv2-market{text-align:right}.lv2-market span,.lv2-market small{display:block;font-weight:800}.lv2-market b{display:block}.lv2-market strong{display:block;color:#ffae00;font-size:27px}.lv2-market small{color:#7f95a8}.lv2-market .is-live{color:#00eaa0}.lv2-panel{border:1px solid #5a86a5;border-radius:16px;background:#07131dce;margin:10px 0;padding:14px}.lv2-config{display:grid;grid-template-columns:1.45fr 1.2fr 1fr 1fr;gap:14px;align-items:end}.lv2-section-title{display:flex;gap:13px;align-items:center;border-right:2px solid #b5d6e7;padding-right:15px}.lv2-section-title b{padding:10px;border-radius:9px;background:#10314a;font-size:22px}.lv2-section-title h3,.lv2-orders h3,.lv2-results h3,.lv2-thermo h3{margin:0;font-size:23px}.lv2-section-title span,.lv2-result-title>span,.lv2-thermo>span{color:#d0d9e2}.lv2-config label{display:grid;gap:5px;font-size:16px}.lv2-config input,.lv2-config select,.lv2-orders input,.lv2-orders select{height:41px;padding:7px 13px;border:1px solid #5e92b8;border-radius:9px;background:#06111a;color:#fff;font-weight:800;font-size:17px}.lv2-config select{color:#00eca3}.lv2-orders-head{display:flex;justify-content:space-between;align-items:center}.lv2-orders-head div{display:flex;gap:22px;font-size:18px;font-weight:900}.lv2-orders-head em{color:#00ee9f;font-style:normal}.lv2-orders-head strong{color:#ffb000}.lv2-progress{height:11px;margin:10px 0;background:#ffae00;border-radius:9px;overflow:hidden}.lv2-progress i{display:block;height:100%;background:#00eaa0}.lv2-table-wrap{overflow:auto}.lv2-orders table{width:100%;border-collapse:collapse;min-width:620px}.lv2-orders th,.lv2-orders td{padding:4px 8px;border-bottom:1px solid #234057;text-align:left}.lv2-orders th{font-size:14px}.lv2-orders td:nth-child(1){width:9%}.lv2-orders td:nth-child(2),.lv2-orders td:nth-child(3){width:31%}.lv2-orders td:nth-child(4){width:25%}.lv2-orders select{width:100%;font-size:14px}.lv2-delete{border:0;background:transparent;color:#ff7890;font-size:25px}.lv2-add{width:100%;margin-top:10px;padding:9px;border:1px solid #62c9ff;border-radius:9px;background:#0d2638;color:#8dd7ff;font-weight:900;font-size:18px}.lv2-result-title{margin-bottom:10px}.lv2-warning{margin:8px 0;padding:9px;border:1px solid #ff6d71;border-radius:8px;background:#491a23;color:#ffc7ca;font-weight:900}.lv2-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.lv2-card{min-height:84px;border:1px solid #6692b0;border-radius:10px;padding:10px;display:flex;flex-direction:column}.lv2-card span{font-size:16px}.lv2-card b{margin-top:7px;font-size:26px}.lv2-card small{margin-top:auto}.lv2-card.bad b{color:#ff7884}.lv2-card.good b{color:#00eaa0}.lv2-card.pending b{color:#ffb000}.lv2-card.blue b{color:#56bfff}.lv2-card.focus{border:4px solid #0877ff;background:linear-gradient(105deg,#112c3e,#06421e)}.lv2-note{margin:9px 0 0;color:#a9b6c1;font-size:12px}.lv2-thermo{min-height:205px}.lv2-scale{height:107px;position:relative;margin:13px 10px 0}.lv2-scale>i{position:absolute;left:0;right:0;bottom:7px;height:20px;border-radius:12px;background:linear-gradient(90deg,#ff4655,#ff8122 32%,#ffd51d 55%,#00da89 76%,#00d994)}.lv2-marker{position:absolute;z-index:1;transform:translateX(-50%);min-width:90px;padding:3px 7px;border:1px solid #f2b11d;border-radius:8px;background:#302509;text-align:center;font-size:12px}.lv2-marker b,.lv2-marker small{display:block;white-space:nowrap}.lv2-marker:after{content:"";position:absolute;left:50%;top:100%;height:23px;border-left:2px solid white}.lv2-marker.liq{border-color:#ff6570;background:#48171d;color:#ff9fa6}.lv2-marker.now,.lv2-marker.done{border-color:#00eaa0;background:#063525;color:#9affd2}.lv2-thermo-foot{display:flex;justify-content:space-between;gap:10px;margin-top:3px}.lv2-thermo-foot b{color:#ff7984}.lv2-thermo-foot strong{border:1px solid #00df85;border-radius:8px;padding:4px;color:#afffd8}@media(max-width:850px){.lv2-header h2{font-size:27px}.lv2-config{grid-template-columns:1fr 1fr}.lv2-section-title{grid-column:1/-1;border-right:0;border-bottom:1px solid #7192aa;padding-bottom:9px}.lv2-cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:540px){.lv2-shell{padding:9px}.lv2-header h2{font-size:24px}.lv2-market strong{font-size:19px}.lv2-config{grid-template-columns:1fr}.lv2-cards{grid-template-columns:1fr 1fr;gap:7px}.lv2-card{min-height:74px}.lv2-card b{font-size:19px}.lv2-orders-head{align-items:flex-start;gap:8px;flex-direction:column}.lv2-thermo-foot{font-size:12px;flex-direction:column}.lv2-marker{font-size:10px;min-width:64px}.lv2-marker small{font-size:9px}}
+
+/* Refinamento visual 2.0 â€” escopado, sem afetar os demais cards. */
+#leverage-simulator-v2{max-width:1500px!important;padding-left:4%!important;padding-right:4%!important;box-sizing:border-box}.lv2-shell,.lv2-panel,.lv2-cards,.lv2-card{min-width:0;box-sizing:border-box}.lv2-results{overflow:hidden}.lv2-card b{overflow-wrap:anywhere}
+.lv2-add{display:block;width:min(38%,440px)!important;margin:12px auto 0!important}.lv2-orders{padding-bottom:16px}@media(max-width:850px){.lv2-add{width:min(58%,400px)!important}}@media(max-width:540px){.lv2-add{width:100%!important}}
+.lv2-scale{height:217px!important}.lv2-thermo{min-height:312px!important}@media(max-width:540px){.lv2-scale{height:270px!important}.lv2-thermo{min-height:368px!important}}
+#leverage-simulator-v2{max-width:none;padding-left:0;padding-right:0;scroll-margin-top:64px}#leverage-simulator-v2 .lv2-shell{border-radius:16px;padding:18px 22px;background:radial-gradient(circle at 83% 0,#1b405755,transparent 31%),linear-gradient(135deg,#071725,#020910)}#leverage-simulator-v2 .lv2-header{min-height:58px;padding:0 2px 14px;overflow:visible}#leverage-simulator-v2 .lv2-header p{font-size:17px;letter-spacing:.01em}#leverage-simulator-v2 .lv2-header h2{font-size:42px;white-space:nowrap}#leverage-simulator-v2 .lv2-market span{font-size:18px}#leverage-simulator-v2 .lv2-market strong{font-size:31px;line-height:1.05}#leverage-simulator-v2 .lv2-market small{font-size:16px}.lv2-section-title b{display:grid;place-items:center}.lv2-section-title b svg{width:28px;height:28px;fill:none;stroke:#dff3ff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.lv2-orders h3,.lv2-results h3,.lv2-thermo h3{display:flex;gap:12px;align-items:center;font-size:29px}.lv2-orders h3 svg,.lv2-results h3 svg,.lv2-thermo h3 svg{width:31px;height:31px;fill:none;stroke:#9dddff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.lv2-config label{font-size:19px;color:#eef8ff;font-weight:600}.lv2-config input,.lv2-config select{height:47px;font-size:21px}.lv2-orders-head div{font-size:21px}.lv2-progress{height:12px}.lv2-orders th{font-size:17px;color:#e6f5ff}.lv2-orders td{padding:5px 10px;font-size:18px}.lv2-orders input,.lv2-orders select{height:39px;font-size:19px}.lv2-status{font-weight:900!important}.lv2-orders tr[data-status="EXECUTED"] .lv2-status{background:#064627;color:#18f6a2;border-color:#087d4a}.lv2-orders tr[data-status="PENDING"] .lv2-status{background:#4b3105;color:#ffdc25;border-color:#976608}.lv2-delete{width:34px;height:34px;padding:4px;color:#ff7186}.lv2-delete svg{width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.lv2-add{font-size:21px;padding:10px}.lv2-result-title>span{font-size:18px}.lv2-card{min-height:99px;padding:12px 15px}.lv2-card span{font-size:19px}.lv2-card b{font-size:30px}.lv2-card small{font-size:15px}.lv2-card.focus{border-width:4px}.lv2-note{font-size:14px}.lv2-thermo{min-height:275px}.lv2-thermo>span{font-size:18px}.lv2-scale{height:180px;margin:12px 20px 0}.lv2-scale>i{bottom:8px;height:23px}.lv2-marker{min-width:112px;padding:5px 8px;font-size:14px;line-height:1.1;box-shadow:0 3px 8px #0008}.lv2-marker small{font-size:14px;font-weight:800}.lv2-marker:after{height:var(--line);border-left:2px solid #eefaff}.lv2-marker.now{min-width:130px;border:2px solid #00ef9d;background:#07472f;color:#c5ffe5}.lv2-marker.now:before{content:"";position:absolute;left:50%;top:calc(100% + var(--line) - 8px);width:13px;height:13px;transform:translateX(-50%);border:3px solid white;border-radius:50%;background:#00bf79;box-shadow:0 0 0 2px #08734f}.lv2-thermo-foot{font-size:18px;align-items:center}.lv2-thermo-foot strong{font-size:18px;padding:6px 10px}@media(max-width:850px){#leverage-simulator-v2 .lv2-header h2{font-size:34px}.lv2-config label{font-size:17px}.lv2-cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:540px){#leverage-simulator-v2 .lv2-shell{padding:13px}#leverage-simulator-v2 .lv2-header h2{font-size:27px;white-space:normal}#leverage-simulator-v2 .lv2-header p{font-size:14px}.lv2-market span{font-size:15px!important}.lv2-market strong{font-size:22px!important}.lv2-market small{font-size:13px!important}.lv2-orders h3,.lv2-results h3,.lv2-thermo h3{font-size:25px;gap:8px}.lv2-config input,.lv2-config select{font-size:18px}.lv2-card{min-height:105px;padding:11px}.lv2-card span{font-size:16px}.lv2-card b{font-size:23px}.lv2-thermo{min-height:300px}.lv2-scale{height:202px;margin-left:18px;margin-right:18px}.lv2-marker{min-width:86px;font-size:11px}.lv2-marker small{font-size:10px}.lv2-marker.now{min-width:96px}.lv2-thermo-foot{font-size:14px}.lv2-thermo-foot strong{font-size:14px}}
+
+/* CorreÃ§Ã£o: respeitar o container do site e dimensionar a escala pelas faixas reais. */
+#leverage-simulator-v2{width:100%;max-width:1500px!important;padding:0 4%!important;min-width:0;box-sizing:border-box;container-type:inline-size}
+#leverage-simulator-v2[hidden]{display:none!important}
+#leverage-simulator-v2 .lv2-shell{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+#leverage-simulator-v2 .lv2-header{gap:12px;flex-wrap:wrap}
+#leverage-simulator-v2 .lv2-header h2{white-space:normal;font-size:clamp(22px,3.1cqw,42px)}
+#leverage-simulator-v2 .lv2-config input,#leverage-simulator-v2 .lv2-config select,#leverage-simulator-v2 .lv2-orders input,#leverage-simulator-v2 .lv2-orders select{width:100%;min-width:0;box-sizing:border-box}
+#leverage-simulator-v2 .lv2-config label{min-width:0}
+#leverage-simulator-v2 .lv2-progress[data-empty]{background:#203848}
+#leverage-simulator-v2 .lv2-feedback{margin:8px 0 0;color:#ffd27f;font-size:14px;font-weight:600;line-height:1.4}
+#leverage-simulator-v2 .lv2-feedback:empty{display:none}
+#leverage-simulator-v2 .lv2-reached .lv2-status{outline:2px solid #ff7186;outline-offset:-2px}
+#leverage-simulator-v2 .lv2-warning{font-size:14px;line-height:1.4}
+#leverage-simulator-v2 .lv2-thermo{min-height:0!important}
+#leverage-simulator-v2 .lv2-scale{height:auto!important;min-height:55px;margin:12px 8px 0;overflow:visible}
+/* Altura dinÃ¢mica, aplicada como variÃ¡vel pelo JS. */
+#leverage-simulator-v2 .lv2-scale{height:calc(var(--bar-y,30px) + 25px)!important}
+#leverage-simulator-v2 .lv2-scale>i{top:var(--bar-y,30px);bottom:auto;height:17px}
+#leverage-simulator-v2 .lv2-scale.lv2-short>i{background:linear-gradient(270deg,#ff4655,#ff8122 32%,#ffd51d 55%,#00da89 76%,#00d994)}
+#leverage-simulator-v2 .lv2-marker{box-sizing:border-box;min-width:0;max-width:100%;font-size:clamp(10px,1.2cqw,14px);padding:4px 6px;border-radius:6px}
+#leverage-simulator-v2 .lv2-marker small{font-size:inherit}
+#leverage-simulator-v2 .lv2-marker:after{left:var(--anchor,50%);height:var(--line,0px);border-left:1px solid #e9f5ff;pointer-events:none}
+#leverage-simulator-v2 .lv2-marker.now:before{left:var(--anchor,50%);top:calc(100% + var(--line,0px) + 8px);transform:translate(-50%,-50%);z-index:2;box-sizing:border-box}
+#leverage-simulator-v2 .lv2-thermo-foot{flex-wrap:wrap;align-items:center;line-height:1.4;margin-top:8px}
+#leverage-simulator-v2 .lv2-card{min-width:0}
+@media(max-width:425px){#leverage-simulator-v2{padding:0 3%!important}}
+@container (max-width:950px){#leverage-simulator-v2 .lv2-config{grid-template-columns:repeat(3,minmax(0,1fr))}#leverage-simulator-v2 .lv2-section-title{grid-column:1/-1;border-right:0;border-bottom:1px solid #7192aa;padding-bottom:9px}#leverage-simulator-v2 .lv2-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container (max-width:540px){#leverage-simulator-v2 .lv2-shell{padding:10px}#leverage-simulator-v2 .lv2-config{grid-template-columns:minmax(0,1fr)}#leverage-simulator-v2 .lv2-card{padding:9px}#leverage-simulator-v2 .lv2-card b{font-size:clamp(16px,4.1cqw,23px)}#leverage-simulator-v2 .lv2-card span{font-size:14px}#leverage-simulator-v2 .lv2-market strong{font-size:22px}#leverage-simulator-v2 .lv2-thermo-foot{align-items:flex-start}}
+/* Execução automática de ordens + tipografia (cotação +25%, cards +15%) e termômetro compacto. */
+#leverage-simulator-v2 .lv2-market strong{font-size:38.75px}
+#leverage-simulator-v2 .lv2-card b{font-size:34.5px}
+#leverage-simulator-v2 .lv2-thermo{padding:12px 14px}
+#leverage-simulator-v2 .lv2-scale{margin:10px 16px 0}
+#leverage-simulator-v2 .lv2-marker{min-width:100px;padding:4px 6px;line-height:1.05}
+#leverage-simulator-v2 .lv2-marker.now{min-width:118px}
+@media(max-width:540px){
+  #leverage-simulator-v2 .lv2-market strong{font-size:27.5px!important}
+  #leverage-simulator-v2 .lv2-card b{font-size:26.45px!important}
+  #leverage-simulator-v2 .lv2-scale{margin-left:12px;margin-right:12px}
+  #leverage-simulator-v2 .lv2-marker{min-width:82px;padding:3px 5px}
+  #leverage-simulator-v2 .lv2-marker.now{min-width:92px}
+}
+
+/* Compactação vertical para 1366×768 (zoom 100%). Somente layout: sem zoom/transform.
+   Largura, 4 colunas dos resultados e a cotação em destaque são preservadas. */
+@media (min-width:851px){
+  #leverage-simulator-v2 .lv2-shell{padding:11px 20px}
+  #leverage-simulator-v2 .lv2-header{min-height:0;padding:0 2px 8px;align-items:center}
+  #leverage-simulator-v2 .lv2-header p{font-size:13.6px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-header h2{font-size:33.6px;line-height:1}
+  #leverage-simulator-v2 .lv2-market span{font-size:14.4px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-market small{font-size:12.8px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-market strong{font-size:38.75px;line-height:1}
+  #leverage-simulator-v2 .lv2-panel{padding:8px 10px;margin:6px 0;border-radius:12px}
+  #leverage-simulator-v2 .lv2-config{gap:8px}
+  #leverage-simulator-v2 .lv2-section-title{padding-right:10px;gap:8px}
+  #leverage-simulator-v2 .lv2-section-title b{padding:6px;font-size:18px}
+  #leverage-simulator-v2 .lv2-section-title b svg{width:22px;height:22px}
+  #leverage-simulator-v2 .lv2-section-title h3{font-size:18.4px}
+  #leverage-simulator-v2 .lv2-section-title span{font-size:12.8px}
+  #leverage-simulator-v2 .lv2-config label{font-size:16.15px;gap:3px}
+  #leverage-simulator-v2 .lv2-config input,#leverage-simulator-v2 .lv2-config select{height:37px;font-size:17.85px;padding:3px 9px}
+  #leverage-simulator-v2 .lv2-orders h3,#leverage-simulator-v2 .lv2-results h3,#leverage-simulator-v2 .lv2-thermo h3{font-size:23.2px;gap:8px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-orders h3 svg,#leverage-simulator-v2 .lv2-results h3 svg,#leverage-simulator-v2 .lv2-thermo h3 svg{width:25px;height:25px}
+  #leverage-simulator-v2 .lv2-orders-head div{font-size:17.85px;gap:14px}
+  #leverage-simulator-v2 .lv2-progress{height:9px;margin:6px 0}
+  #leverage-simulator-v2 .lv2-orders th{font-size:14.45px;padding:2px 6px}
+  #leverage-simulator-v2 .lv2-orders td{padding:2px 7px;font-size:15.3px;vertical-align:middle}
+  #leverage-simulator-v2 .lv2-orders input,#leverage-simulator-v2 .lv2-orders select{display:block;height:30px;font-size:16.15px;padding:2px 7px}
+  #leverage-simulator-v2 .lv2-delete{width:27px;height:27px;padding:2px}
+  #leverage-simulator-v2 .lv2-delete svg{width:19px;height:19px}
+  #leverage-simulator-v2 .lv2-add{font-size:17.85px;line-height:1.1;padding:4px;margin-top:6px}
+  #leverage-simulator-v2 .lv2-result-title{margin-bottom:6px}
+  #leverage-simulator-v2 .lv2-result-title>span{font-size:14.4px}
+  #leverage-simulator-v2 .lv2-cards{gap:7px}
+  #leverage-simulator-v2 .lv2-card{min-height:64px;padding:4px 9px;border-radius:8px}
+  #leverage-simulator-v2 .lv2-card span{font-size:15.2px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-card b{font-size:29.3px;line-height:1;margin-top:6px}
+  #leverage-simulator-v2 .lv2-card small{font-size:12px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-note{font-size:12px;line-height:1.2;margin-top:5px}
+  #leverage-simulator-v2 .lv2-warning{margin:5px 0;padding:6px 8px;font-size:12px}
+  #leverage-simulator-v2 .lv2-feedback{margin-top:5px;font-size:12px;line-height:1.2}
+  #leverage-simulator-v2 .lv2-thermo{padding:5px 10px}
+  #leverage-simulator-v2 .lv2-thermo h3{line-height:1}
+  #leverage-simulator-v2 .lv2-thermo>span{font-size:14.4px;line-height:1.1}
+  #leverage-simulator-v2 .lv2-scale{margin:3px 12px 0}
+  #leverage-simulator-v2 .lv2-scale>i{height:14px}
+  #leverage-simulator-v2 .lv2-scale{height:calc(var(--bar-y,30px) + 12px)!important}
+  #leverage-simulator-v2 .lv2-marker{min-width:74px;padding:0 4px;font-size:10px;line-height:1;border-radius:5px}
+  #leverage-simulator-v2 .lv2-marker b,#leverage-simulator-v2 .lv2-marker small{display:inline}
+  #leverage-simulator-v2 .lv2-marker small{font-size:9px}
+  #leverage-simulator-v2 .lv2-marker small:before{content:" "}
+  #leverage-simulator-v2 .lv2-marker.now{min-width:86px;border-width:1px}
+  #leverage-simulator-v2 .lv2-thermo-foot{font-size:12px;line-height:1.2;margin-top:8px}
+  #leverage-simulator-v2 .lv2-thermo-foot strong{font-size:12px;padding:1px 6px}
+}
+/* Espaçamento externo igual acima e abaixo do simulador (padrão dos cards da página: 16px). */
+#leverage-simulator-v2{margin:16px auto}
+/* Aviso discreto para visitante (persistência apenas após login). */
+#leverage-simulator-v2 .lv2-feedback.lv2-feedback-guest{color:#9db0bf;font-size:12px;font-weight:500}
+/* Termômetro: valor numérico da Liquidação 100% maior; texto "Liquidação" menor. */
+#leverage-simulator-v2 .lv2-marker.liq{min-width:132px;padding:3px 7px}
+#leverage-simulator-v2 .lv2-marker.liq b{font-size:1em}
+#leverage-simulator-v2 .lv2-marker.liq small{font-size:2em;font-weight:800;line-height:1}
+@media (min-width:851px){
+  #leverage-simulator-v2 .lv2-marker.liq{min-width:120px;padding:2px 6px}
+}

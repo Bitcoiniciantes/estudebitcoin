@@ -522,9 +522,9 @@
       <a href="ferramentas.html#costbasis-root">Base de Custo BTC</a>
       <a href="ferramentas.html#nupl-root">NUPL</a>
       <a href="ferramentas.html#strategy-tesouraria">Strategy</a>
-      <a href="ferramentas.html#sif-root">Simulador IF</a>
+      <a href="ferramentas.html#leverage-simulator-v2">Alavancagem 2.0</a>
       <a href="#cotacoes">Cotações</a>
-      <a href="#re-painel">Alavancagem</a>
+      <a href="#rp-painel">Alavancagem</a>
     </div>
     </div>
   </div>
@@ -1750,7 +1750,7 @@
 
 <script>
 (function () {
-  var toolHashes = { 'halving-root': true, 'dca-root': true, 'mempool-root': true, 'dca-hist-root': true, 'volatility-root': true, 'strategy-tesouraria': true, 'strategy-root': true, 'orderbook-root': true, 'sif-root': true, 'costbasis-root': true, 'nupl-root': true, 'entropyFrame': true, 'calcLiquidacaoFrame': true, 'power-law-card': true, 'power-law-section': true };
+  var toolHashes = { 'halving-root': true, 'dca-root': true, 'mempool-root': true, 'dca-hist-root': true, 'volatility-root': true, 'strategy-tesouraria': true, 'strategy-root': true, 'orderbook-root': true, 'sif-root': true, 'leverage-simulator-v2': true, 'costbasis-root': true, 'nupl-root': true, 'entropyFrame': true, 'calcLiquidacaoFrame': true, 'power-law-card': true, 'power-law-section': true };
   var hash = window.location.hash.slice(1);
   try { hash = decodeURIComponent(hash); } catch (error) {}
   if (toolHashes[hash]) window.location.replace('ferramentas.html#' + encodeURIComponent(hash));
