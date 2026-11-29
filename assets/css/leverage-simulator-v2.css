@@ -211,3 +211,9 @@
   #leverage-simulator-v2 .lv2-card b{font-size:21.16px!important}
   #leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:23.81px!important}
 }
+
+/* Contadores de ordens: compactos sem alterar o título ou a tabela. */
+#leverage-simulator-v2 .lv2-orders-head div{font-size:16.8px}
+@media (min-width:851px){
+  #leverage-simulator-v2 .lv2-orders-head div{font-size:14.28px}
+}
