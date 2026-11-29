@@ -199,13 +199,12 @@
 
 /* Resultado da simulação: valores e altura compactados sem alterar a grade 4+4. */
 #leverage-simulator-v2 .lv2-card{min-height:80px;padding:10px 12px}
-#leverage-simulator-v2 .lv2-card b{margin-top:5px;font-size:27.6px}
+#leverage-simulator-v2 .lv2-card b{margin-top:8px;font-size:27.6px}
 #leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:31.05px}
 @media (min-width:851px){
   #leverage-simulator-v2 .lv2-card{min-height:52px;padding:3px 8px}
-  #leverage-simulator-v2 .lv2-card b{margin-top:4px;font-size:23.44px}
+  #leverage-simulator-v2 .lv2-card b{margin-top:8px;font-size:23.44px}
   #leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:26.37px}
-  #leverage-simulator-v2 .lv2-cards{gap:32px}
 }
 @media (max-width:540px){
   #leverage-simulator-v2 .lv2-card{min-height:84px;padding:9px}
@@ -217,4 +216,10 @@
 #leverage-simulator-v2 .lv2-orders-head div{font-size:16.8px}
 @media (min-width:851px){
   #leverage-simulator-v2 .lv2-orders-head div{font-size:14.28px}
+}
+
+/* Status: reserva espaço para "COMPRADA" e a seta em zoom de 80%. */
+@media (min-width:851px){
+  #leverage-simulator-v2 .lv2-orders th:nth-child(5),#leverage-simulator-v2 .lv2-orders td:nth-child(5){width:170px;min-width:170px;max-width:170px}
+  #leverage-simulator-v2 .lv2-orders td:nth-child(5) select.lv2-status{width:146px;min-width:146px;white-space:nowrap}
 }
