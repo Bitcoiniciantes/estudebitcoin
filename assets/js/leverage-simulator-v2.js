@@ -95,8 +95,8 @@
       var over=r.ok && Number.isFinite(r.input.leverage) && lev > r.input.leverage + 1e-9;
       if(over) cls='lv2-pill-bad';
       var levTxt=lev.toFixed(2).replace('.',',')+'x';
-      var label=(po.status==='EXECUTED'?'<span class="lv2-lev-cur">Atual: </span>':'')+levTxt;
-      var title=over?' title="Excede o limite"':'';
+      var label=levTxt;
+      var title=po.status==='EXECUTED'?' title="Alavancagem atual consolidada das ordens compradas'+(over?'. Excede o limite':'')+'"':(over?' title="Excede o limite"':'');
       cell.innerHTML='<span class="lv2-pill '+cls+'"'+title+'>'+label+'</span>';
     });
   }
@@ -142,9 +142,9 @@
       if(lev>5) cls='lv2-pill-bad'; else if(lev>3) cls='lv2-pill-warn';
       var over=r.ok && Number.isFinite(r.input.leverage) && lev > r.input.leverage + 1e-9;
       if(over) cls='lv2-pill-bad';
-      var title=over?'Excede o limite':'';
+      var title=o.status==='EXECUTED'?'Alavancagem atual consolidada das ordens compradas'+(over?'. Excede o limite':''):(over?'Excede o limite':'');
       var levTxt=lev.toFixed(2).replace('.',',')+'x';
-      var label=(o.status==='EXECUTED'?'<span class="lv2-lev-cur">Atual: </span>':'')+levTxt;
+      var label=levTxt;
       return '<td class="lv2-lev"><span class="lv2-pill '+cls+'"'+(title?' title="'+title+'"':'')+'>'+label+'</span></td>';
     }
     var rows=state.orders.map(function(o,i){var label=o.status==='EXECUTED'?(state.side==='SHORT'?'VENDIDA':'COMPRADA'):'PENDENTE'; return '<tr data-id="'+esc(o.id)+'" data-status="'+o.status+'"><td>'+String(i+1).padStart(2,'0')+'</td><td><input data-f="price" value="'+esc(o.price)+'" inputmode="decimal" aria-label="Preço da ordem '+(i+1)+'"></td><td><input data-f="value" value="'+esc(o.value)+'" inputmode="decimal" aria-label="Valor da ordem '+(i+1)+'"></td>'+levDisplay(o)+'<td><select class="lv2-status" data-f="status" aria-label="Status da ordem '+(i+1)+'"><option value="EXECUTED" '+(o.status==='EXECUTED'?'selected':'')+'>'+label.replace('PENDENTE',state.side==='SHORT'?'VENDIDA':'COMPRADA')+'</option><option value="PENDING" '+(o.status!=='EXECUTED'?'selected':'')+'>PENDENTE</option></select></td><td><button class="lv2-delete" type="button" aria-label="Excluir ordem"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14M10 11v6m4-6v6"/></svg></button></td></tr>';}).join('');
