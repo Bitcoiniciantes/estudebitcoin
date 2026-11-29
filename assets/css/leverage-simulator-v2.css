@@ -205,6 +205,7 @@
   #leverage-simulator-v2 .lv2-card{min-height:52px;padding:3px 8px}
   #leverage-simulator-v2 .lv2-card b{margin-top:4px;font-size:23.44px}
   #leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:26.37px}
+  #leverage-simulator-v2 .lv2-cards{gap:32px}
 }
 @media (max-width:540px){
   #leverage-simulator-v2 .lv2-card{min-height:84px;padding:9px}
