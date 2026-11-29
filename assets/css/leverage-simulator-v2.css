@@ -171,7 +171,7 @@
 }
 
 /* Cabeçalho do simulador: cotação compacta e independente dos demais cards. */
-#leverage-simulator-v2 .lv2-header h2{margin:6px 0 0}
+#leverage-simulator-v2 .lv2-header h2{margin:12px 0 0}
 #leverage-simulator-v2 .lv2-market{display:inline-flex;align-items:center;gap:14px;width:max-content;max-width:100%;padding:9px 17px 8px 13px;border:1px solid #00d995;border-radius:16px;background:linear-gradient(135deg,#071b26,#041018);text-align:left;box-sizing:border-box}
 #leverage-simulator-v2 .lv2-market-icon{display:grid;place-items:center;flex:0 0 auto;width:45px;height:45px;border-radius:50%;background:#f7931a;color:#fff;font-family:Arial,sans-serif;font-size:45px;font-weight:700;line-height:1}
 #leverage-simulator-v2 .lv2-market-icon svg{display:block;width:100%;height:100%;overflow:visible}
@@ -195,4 +195,19 @@
   #leverage-simulator-v2 .lv2-market-meta{gap:8px;margin-top:3px}
   #leverage-simulator-v2 .lv2-market .lv2-market-symbol{font-size:12px!important}
   #leverage-simulator-v2 .lv2-market small{font-size:15.6px!important}
+}
+
+/* Resultado da simulação: valores e altura compactados sem alterar a grade 4+4. */
+#leverage-simulator-v2 .lv2-card{min-height:80px;padding:10px 12px}
+#leverage-simulator-v2 .lv2-card b{margin-top:5px;font-size:27.6px}
+#leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:31.05px}
+@media (min-width:851px){
+  #leverage-simulator-v2 .lv2-card{min-height:52px;padding:3px 8px}
+  #leverage-simulator-v2 .lv2-card b{margin-top:4px;font-size:23.44px}
+  #leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:26.37px}
+}
+@media (max-width:540px){
+  #leverage-simulator-v2 .lv2-card{min-height:84px;padding:9px}
+  #leverage-simulator-v2 .lv2-card b{font-size:21.16px!important}
+  #leverage-simulator-v2 .lv2-card.lv2-liquidation b{font-size:23.81px!important}
 }

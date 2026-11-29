@@ -181,7 +181,7 @@
         } else if(r.ok){
           cls='lv2-bg-neutral'; val='—';
         }
-        return card('Liquidação projetada',val,cls,sub);
+        return card('Liquidação projetada',val,cls+' lv2-liquidation',sub);
       })()+
       card('Ordens pendentes',r.ok?money(sum(r.pending,function(o){return o.value;})):'—','lv2-bg-warn')+
       card('Posição projetada',r.ok?money(r.projected.value):'—', !r.ok?'lv2-bg-neutral':(r.projected.value>r.capacity?'lv2-bg-bad':'lv2-bg-blue'))+
