@@ -23,7 +23,9 @@
  *
  * REGRAS DO MODELO (resumo; documentação completa no .ts):
  * - Puro e determinístico: mesmas entradas => mesma saída. Sem rede/DOM.
- * - MMR incide sobre o NOCIONAL (V * mmr), nunca sobre a margem retida.
+ * - MMR incide sobre o NOTIONAL VIGENTE: `equityLiquidacao = Q * precoAtual * mmr`
+ *   (equivalente a `V * (precoAtual / Pmedio)`), nunca sobre a margem retida. O
+ *   preço de liquidação é resolvido pela raiz de `Equity(P) = Q * P * mmr`.
  * - Equity = saldo + PnL - funding (margem retida não subtraída de novo).
  * - funding >= 0 é custo pago; ausente => 0. mmr em [0,1); ausente => 0.
  * - Pliq <= 0 => null/null + LIQUIDACAO_INATINGIVEL (sem Math.max, sem 0).
@@ -180,18 +182,24 @@
     var equityAtual =
       saldoCorretora + pnlNaoRealizado - fundingCustoAcumulado;
 
-    // Equity de liquidação: MMR sobre o nocional.
-    var equityLiquidacao = valorExposicao * mmr;
+    // Manutencao atual: MMR sobre o notional vigente (Q * precoAtual * mmr).
+    var manutencaoAtual = quantidadeAtivo * precoAtual * mmr;
+    // Alias de compatibilidade: equityLiquidacao permanece como a mesma quantia.
+    var equityLiquidacao = manutencaoAtual;
+    // Deficit atual: manutencaoAtual - equityAtual; >= 0 => posicao na/abaixo do limite.
+    var deficitAtual = manutencaoAtual - equityAtual;
 
-    // Pliq INTENCIONALMENTE sem alavancagem (§29, Correção 4): fixados
-    // saldo, V, Q, Pmedio, funding e mmr, o Pliq é idêntico para qualquer
-    // alavancagem. NÃO "corrigir" aproximando a liquidação — quebraria o
-    // modelo. Mudança só com alteração explícita da especificação.
-    var termo =
-      (equityLiquidacao - saldoCorretora + fundingCustoAcumulado) /
-      quantidadeAtivo;
-    var pliqBruto =
-      lado === "LONG" ? precoMedio + termo : precoMedio - termo;
+    // Pliq: resolve equity(P) = Q * P * mmr.
+    // LONG:  (Pmedio - (saldo - funding)/Q) / (1 - mmr)
+    // SHORT: (Pmedio + (saldo - funding)/Q) / (1 + mmr)
+    // INTENCIONAL: nao usa alavancagem; ela so dimensiona margemRetida/livre.
+    var capitalParaPosicao = saldoCorretora - fundingCustoAcumulado;
+    var pliqBruto = lado === "LONG"
+      ? (precoMedio - capitalParaPosicao / quantidadeAtivo) / (1 - mmr)
+      : (precoMedio + capitalParaPosicao / quantidadeAtivo) / (1 + mmr);
+
+    // Equity no Pliq: Q * Pliq * mmr; null quando o Pliq nao e positivo (inalcançavel).
+    var equityNoPliq = pliqBruto > 0 ? quantidadeAtivo * pliqBruto * mmr : null;
 
     // FATAL_10 (núcleo).
     var nucleo = [
@@ -203,6 +211,8 @@
       pnlNaoRealizado,
       equityAtual,
       equityLiquidacao,
+      manutencaoAtual,
+      deficitAtual,
       pliqBruto,
     ];
     for (var w = 0; w < nucleo.length; w++) {
@@ -216,7 +226,7 @@
     var precoLiquidacao;
     var distanciaLiquidacaoPercentual;
 
-    if (equityAtual <= equityLiquidacao) {
+    if (equityAtual <= manutencaoAtual) {
       estadoRisco = "LIQUIDACAO";
       precoLiquidacao = pliqBruto > 0 ? pliqBruto : null;
       distanciaLiquidacaoPercentual =
@@ -280,6 +290,9 @@
       pnlNaoRealizado: pnlNaoRealizado,
       equityAtual: equityAtual,
       equityLiquidacao: equityLiquidacao,
+      manutencaoAtual: manutencaoAtual,
+      deficitAtual: deficitAtual,
+      equityNoPliq: equityNoPliq,
       precoLiquidacao: precoLiquidacao,
       distanciaLiquidacaoPercentual: distanciaLiquidacaoPercentual,
       resultadoEquityPercentual: resultadoEquityPercentual,

@@ -27,6 +27,12 @@ export type ResultadoSucesso = {
   pnlNaoRealizado: number;
   equityAtual: number;
   equityLiquidacao: number;
+  /** Manutenção atual: Q * precoAtual * mmr (notional vigente). */
+  manutencaoAtual: number;
+  /** Déficit atual: manutencaoAtual - equityAtual. */
+  deficitAtual: number;
+  /** Equity no Pliq: Q * Pliq * mmr; null quando Pliq não é positivo. */
+  equityNoPliq: number | null;
   precoLiquidacao: number | null;
   distanciaLiquidacaoPercentual: number | null;
   /**

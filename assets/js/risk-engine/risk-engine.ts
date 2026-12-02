@@ -19,10 +19,14 @@
  *    de cross margin de outras exchanges. Nenhuma fórmula aqui é declarada como
  *    "fórmula oficial da Quantfury"; é o modelo matemático desta especificação.
  *
- * 3. MMR SOBRE O NOCIONAL: `EquityLiquidacao = V * mmr`, onde V é a exposição
- *    nocional total (Σ valor das ordens). NÃO se utiliza `margemRetida * mmr`.
- *    Escolha deliberada: a alavancagem determina a margem inicialmente retida,
- *    enquanto o MMR determina a equity mínima exigida em relação ao nocional.
+ * 3. MMR SOBRE O NOTIONAL VIGENTE: `EquityLiquidacao = Q * precoAtual * mmr`
+ *    (equivalente a `V * (precoAtual / Pmedio)`). O MMR incide sobre o notional
+ *    corrente (notional vigente) da posição, nunca sobre a margem retida.
+ *    O preço de liquidação é resolvido pela raiz de `Equity(P) = Q * P * mmr`:
+ *      LONG:  Pliq = (Pmedio - (saldo - funding) / Q) / (1 - mmr)
+ *      SHORT: Pliq = (Pmedio + (saldo - funding) / Q) / (1 + mmr)
+ *    Escolha deliberada: alavancagem define a margem inicialmente retida;
+ *    MMR define a equity mínima exigida em relação ao notional vigente.
  *
  * 4. MARGEM RETIDA NÃO É SUBTRAÍDA NOVAMENTE: a equity é
  *    `saldoCorretora + PnL - fundingCustoAcumulado`. A margem retida (M = V /
@@ -103,6 +107,12 @@ export type ResultadoSucesso = {
   pnlNaoRealizado: number;
   equityAtual: number;
   equityLiquidacao: number;
+  /** Manutencao atual: Q * precoAtual * mmr (notional vigente). */
+  manutencaoAtual: number;
+  /** Deficit atual: manutencaoAtual - equityAtual. */
+  deficitAtual: number;
+  /** Equity no Pliq: Q * Pliq * mmr; null quando Pliq nao e positivo. */
+  equityNoPliq: number | null;
   precoLiquidacao: number | null;
   distanciaLiquidacaoPercentual: number | null;
   /**
@@ -298,8 +308,14 @@ export function calcularRisco(input: RiskInput): ResultadoRisco {
   // ---- Equity atual (§19): margem retida NÃO é subtraída novamente.
   const equityAtual = saldoCorretora + pnlNaoRealizado - fundingCustoAcumulado;
 
-  // ---- Equity de liquidação (§20): MMR incide sobre o NOCIONAL.
-  const equityLiquidacao = valorExposicao * mmr;
+  // ---- Equity de liquidação (§20): MMR incide sobre o notional vigente.
+  // equityLiquidacao = Q * precoAtual * mmr (equivalente a V * (precoAtual / Pmedio)).
+  const manutencaoAtual = quantidadeAtivo * precoAtual * mmr;
+  // Alias de compatibilidade: equityLiquidacao permanece como a mesma quantia.
+  const equityLiquidacao = manutencaoAtual;
+
+  // Deficit atual: manutencaoAtual - equityAtual; >= 0 => posicao na/abaixo do limite.
+  const deficitAtual = manutencaoAtual - equityAtual;
 
   // ---- Preço de liquidação (§21/§22).
   // INTENCIONAL (§29, Correção 4): esta fórmula NÃO usa `alavancagem`.
@@ -308,10 +324,14 @@ export function calcularRisco(input: RiskInput): ResultadoRisco {
   // (capacidade de abertura). NÃO "corrigir" aproximando a liquidação com
   // maior alavancagem — isso quebraria o modelo. Mudança só com alteração
   // explícita da especificação.
-  const termo =
-    (equityLiquidacao - saldoCorretora + fundingCustoAcumulado) /
-    quantidadeAtivo;
-  const pliqBruto = lado === "LONG" ? precoMedio + termo : precoMedio - termo;
+  const capitalParaPosicao = saldoCorretora - fundingCustoAcumulado;
+  const pliqBruto =
+    lado === "LONG"
+      ? (precoMedio - capitalParaPosicao / quantidadeAtivo) / (1 - mmr)
+      : (precoMedio + capitalParaPosicao / quantidadeAtivo) / (1 + mmr);
+
+  // Equity no Pliq: Q * Pliq * mmr; null quando o Pliq nao e positivo (inalcançavel).
+  const equityNoPliq = pliqBruto > 0 ? quantidadeAtivo * pliqBruto * mmr : null;
 
   // ---- FATAL_10 (núcleo): nenhum resultado numérico pode ser não finito.
   const nucleo: number[] = [
@@ -323,6 +343,8 @@ export function calcularRisco(input: RiskInput): ResultadoRisco {
     pnlNaoRealizado,
     equityAtual,
     equityLiquidacao,
+    manutencaoAtual,
+    deficitAtual,
     pliqBruto,
   ];
   for (let i = 0; i < nucleo.length; i++) {
@@ -336,7 +358,7 @@ export function calcularRisco(input: RiskInput): ResultadoRisco {
   let precoLiquidacao: number | null;
   let distanciaLiquidacaoPercentual: number | null;
 
-  if (equityAtual <= equityLiquidacao) {
+  if (equityAtual <= manutencaoAtual) {
     // Regra 1: posição já liquidada (inclui "nascer liquidada", §28).
     estadoRisco = "LIQUIDACAO";
     precoLiquidacao = pliqBruto > 0 ? pliqBruto : null;
@@ -408,6 +430,9 @@ export function calcularRisco(input: RiskInput): ResultadoRisco {
     pnlNaoRealizado,
     equityAtual,
     equityLiquidacao,
+    manutencaoAtual,
+    deficitAtual,
+    equityNoPliq,
     precoLiquidacao,
     distanciaLiquidacaoPercentual,
     resultadoEquityPercentual,

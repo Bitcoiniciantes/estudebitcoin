@@ -50,18 +50,18 @@ Posição definida por: `saldoCorretora`, `alavancagem`, `ordens[]` (moeda/preç
 | PnL LONG | `(precoAtual − Pmedio) × Q` |
 | PnL SHORT | `(Pmedio − precoAtual) × Q` |
 | Equity | `saldo + PnL − funding` (margem **não** subtraída de novo) |
-| Equity limite | `V × mmr` (**MMR incide sobre o nocional**, nunca sobre a margem) |
-| Pliq LONG | `Pmedio + (EquityLimite − saldo + funding) / Q` |
-| Pliq SHORT | `Pmedio − (EquityLimite − saldo + funding) / Q` |
+| Manutenção atual | `Q × precoAtual × mmr` (**MMR sobre o notional vigente** — equivalente a `V × (precoAtual / Pmedio)`; **nunca** sobre a margem retida; `equityLiquidacao` permanece como alias) |
+| Deficit atual | `Q × precoAtual × mmr − EquityAtual` |
+| Equity no Pliq | `Q × Pliq × mmr` (**null** quando `Pliq ≤ 0` → `LIQUIDACAO_INATINGIVEL`) |
+| Pliq LONG | `(Pmedio − (saldo − funding) / Q) / (1 − mmr)` |
+| Pliq SHORT | `(Pmedio + (saldo − funding) / Q) / (1 + mmr)` |
 | Distância LONG | `((precoAtual − Pliq) / precoAtual) × 100` |
 | Distância SHORT | `((Pliq − precoAtual) / precoAtual) × 100` |
 | Resultado equity | `((Equity − saldo) / saldo) × 100` (> 0 ganho, < 0 perda) |
 
 ### Regras invioláveis
 
-1. **Pliq independe da alavancagem.** Fixados saldo, V, Q, Pmedio, funding e mmr,
-   o Pliq é idêntico para qualquer alavancagem — ela só dimensiona margem
-   retida/livre. Nunca "corrigir" a fórmula para aproximar a liquidação.
+1. **Pliq (nova).** LONG: `(Pmedio − (saldo − funding) / Q) / (1 − mmr)`; SHORT: `(Pmedio + (saldo − funding) / Q) / (1 + mmr)`. Não usa alavancagem (só dimensiona margem retida/livre). Nunca "corrigir" a fórmula para aproximar a liquidação.
 2. **Pliq ≤ 0** não é erro: significa ausência de preço positivo de liquidação →
    `precoLiquidacao = null`, distância `null`, estado `LIQUIDACAO_INATINGIVEL`.
 3. **Precedência:** `Equity ≤ Limite` → `LIQUIDACAO` (absoluta, inclui posição

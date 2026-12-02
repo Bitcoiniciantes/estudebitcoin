@@ -321,8 +321,9 @@ describe("§33 — cálculos", () => {
   it("33 MMR > 0 desloca equity limite e Pliq", () => {
     const r = esperaSucesso(base({ mmr: 0.005, precoAtual: 60000 }));
     quase(r.equityLiquidacao, 6000 * 0.005);
-    // Pliq = 60000 + (30 - 3000)/0.1 = 30300 (vs 30000 com mmr=0)
-    quase(r.precoLiquidacao, 30300);
+    // BLOCO 1 (auditoria): MMR incide sobre o notional vigente: Q * precoAtual * mmr.
+    // Pliq = (Pmedio - (saldo - funding)/Q) / (1 - mmr) = (60000 - 3000/0.1)/0.995 = 30150.75...
+    quase(r.precoLiquidacao, (60000 - 3000 / 0.1) / (1 - 0.005));
   });
   it("34 atualização de preço: puro, determinístico, reativo", () => {
     const a = esperaSucesso(base({ precoAtual: 61000 }));

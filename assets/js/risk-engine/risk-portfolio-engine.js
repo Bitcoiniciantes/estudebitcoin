@@ -84,6 +84,18 @@
     var rawDistance = quotesComplete && equity > 0 && directionalExposure !== 0
       ? (equity / Math.abs(directionalExposure)) * 100 : null;
     var distanceExceeds100 = rawDistance !== null && rawDistance > 100;
+    var adverseDistancePercent = null;
+    var adverseExceeds100 = false;
+    if (quotesComplete && equity > 0 && exposure > 0) {
+      adverseDistancePercent = (equity / exposure) * 100;
+      adverseExceeds100 = adverseDistancePercent > 100 && direction !== "SHORT";
+    }
+    // Divergente: residual de hedge material (gross - |net|) acima do limiar.
+    // Posicoes predominantemente direcionais com hedge residual insignificante
+    // nao devem disparar risco divergente (critério objetivo, BLOCO 1).
+    var divergentRiskEpsilon = 0.01;
+    var residualHedge = exposure - Math.abs(directionalExposure);
+    var divergentRisk = quotesComplete && equity > 0 && exposure > 0 && residualHedge > 0 && residualHedge > exposure * divergentRiskEpsilon;
     var uniformDirection = direction === "LONG" ? "queda" : direction === "SHORT" ? "alta" : null;
     /* LONG: uma queda uniforme de 100% só reduz a exposição líquida até o seu
        tamanho; acima de 100% o patrimônio não chega a zero nesse cenário.
@@ -113,6 +125,7 @@
       grossLeverage: leverage, additionalLossSupported: additionalLoss, uniformDropToZero: uniformDropToZero,
       uniformDistancePercent: uniformDropToZero, uniformDistanceRaw: rawDistance, uniformDirection: uniformDirection,
       distanceExceeds100: distanceExceeds100, direction: direction, hedge: hedge,
+      adverseDistancePercent: adverseDistancePercent, adverseExceeds100: adverseExceeds100, divergentRisk: divergentRisk,
       riskState: state, riskNote: note, possibleLiquidation: quotesComplete && equity <= 0, liquidationModel: "THEORETICAL",
       quotesComplete: quotesComplete, quoteCount: quoteCount, validQuoteCount: quoteCount, positionCount: totalCount,
       missingQuoteKeys: results.filter(function (p) { return !p.quoted; }).map(function (p) { return p.key; }),
@@ -160,6 +173,9 @@
     if (!p) return fail("UNKNOWN_POSITION", "Posição não encontrada.");
     if (matches.length > 1) return fail("AMBIGUOUS_POSITION", "Use market:symbol (ex.: CRYPTO:BTC ou STOCKS:BTC).");
     if (!finitePositive(p.currentPrice)) return fail("QUOTE_UNAVAILABLE", "Cotação indisponível para a posição.");
+    if (!(base.equity > 0)) {
+      return { success: true, symbol: p.symbol, market: marketOf(p.market), key: assetKey(marketOf(p.market), p.symbol), price: null, direction: null, message: "Equidade não positiva: preço crítico indisponível (posição liquidada/negativa)." };
+    }
     var price = p.side === "LONG" ? p.currentPrice - base.equity / p.quantity : p.currentPrice + base.equity / p.quantity;
     if (p.side === "LONG" && price < 0) return { success: true, symbol: p.symbol, market: marketOf(p.market), key: assetKey(p.market, p.symbol), price: null, message: "Não atinge o limite com queda isolada de até 100%." };
     return { success: true, symbol: p.symbol, market: marketOf(p.market), key: assetKey(p.market, p.symbol), price: price, direction: p.side === "LONG" ? "queda" : "alta" };

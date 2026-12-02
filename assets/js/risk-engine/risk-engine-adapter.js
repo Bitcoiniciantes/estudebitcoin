@@ -128,9 +128,14 @@
     }
   }
 
+  function normalizeSymbolValue(value) {
+    var s = String((value === null || value === undefined ? "" : value) || "").trim().toUpperCase().replace(/USDT$/, "");
+    return s;
+  }
+
   function handleTickerEvent(event) {
     if (params === null || !event || !event.detail) return;
-    if (event.detail.symbol !== params.simbolo) return;
+    if (normalizeSymbolValue(event.detail.symbol) !== normalizeSymbolValue(params.simbolo)) return;
     updateRiskPrice(event.detail.price);
   }
 
