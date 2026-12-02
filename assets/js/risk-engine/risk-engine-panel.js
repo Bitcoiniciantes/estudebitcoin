@@ -59,6 +59,8 @@
       pnlNaoRealizado: resultado.pnlNaoRealizado,
       equityAtual: resultado.equityAtual,
       equityLiquidacao: resultado.equityLiquidacao,
+      manutencaoAtual: resultado.manutencaoAtual,
+      deficitAtual: resultado.deficitAtual,
       precoLiquidacao: resultado.precoLiquidacao,
       distanciaLiquidacaoPercentual: resultado.distanciaLiquidacaoPercentual,
       resultadoEquityPercentual: resultado.resultadoEquityPercentual,
@@ -115,19 +117,16 @@
     if (el) el.textContent = text;
   }
 
-  /** Classificação exclusivamente visual; não participa do motor financeiro. */
+  /** Espelha estritamente o estado calculado pelo motor; não cria faixas próprias. */
   function classifyLiquidationDistance(value, riskState) {
-    if (riskState === "LIQUIDACAO") {
-      return { key: "critical", label: "CRÍTICO" };
-    }
-    if (typeof value !== "number" || !Number.isFinite(value)) {
-      return { key: "unavailable", label: "INDISPONÍVEL" };
-    }
-    if (value > 30) return { key: "comfortable", label: "CONFORTÁVEL" };
-    if (value > 20) return { key: "safe", label: "SEGURO" };
-    if (value > 10) return { key: "attention", label: "ATENÇÃO" };
-    if (value > 5) return { key: "elevated", label: "RISCO ELEVADO" };
-    return { key: "critical", label: "CRÍTICO" };
+    var states = {
+      SEGURO: { key: "safe", label: "SEGURO" },
+      ATENCAO: { key: "attention", label: "ATENÇÃO" },
+      CRITICO: { key: "critical", label: "CRÍTICO" },
+      LIQUIDACAO: { key: "critical", label: "POSSÍVEL LIQUIDAÇÃO" },
+      LIQUIDACAO_INATINGIVEL: { key: "unavailable", label: "INATINGÍVEL" }
+    };
+    return states[riskState] || { key: "unavailable", label: "INDISPONÍVEL" };
   }
 
   function renderLiquidationDistance(value, riskState) {
@@ -243,7 +242,7 @@
         setMoney('re-valor', ordem.valor);
       }
       setMoney('re-funding', p.fundingCustoAcumulado);
-      setNumber('re-mmr', p.mmr);
+      setNumber('re-mmr', finiteOr(p.mmr, 0) * 100);
       return true;
     } catch (e) { return false; }
   }
@@ -367,7 +366,7 @@
       alavancagem: val("re-alavancagem", 5),
       ordens: [{ moeda: "USD", preco: precoEntrada, valor: valor }],
       fundingCustoAcumulado: val("re-funding", 0),
-      mmr: val("re-mmr", 0),
+      mmr: val("re-mmr", 0) / 100,
       lado: str("re-lado", "LONG"),
     };
   }
@@ -375,9 +374,13 @@
   function render(vm, precoAtual) {
     setText("re-preco-atual", typeof precoAtual === "number" ? fmtUsd(precoAtual) : "Aguardando ticker…");
     var errBox = document.getElementById("re-erro");
-    var errorFields = { FATAL_01: ["re-preco-entrada", "re-valor"], FATAL_04: ["re-saldo"],
+    var errorFields = { FATAL_01: ["re-preco-entrada", "re-valor"],
+      FATAL_02: ["re-preco-entrada", "re-valor"], FATAL_03: ["re-preco-entrada", "re-valor"],
+      FATAL_04: ["re-saldo"],
       FATAL_05: ["re-alavancagem"], FATAL_07: ["re-funding"], FATAL_08: ["re-mmr"],
-      FATAL_09: ["re-saldo", "re-alavancagem", "re-valor"] };
+      FATAL_09: ["re-saldo", "re-alavancagem", "re-valor"],
+      FATAL_06: ["re-preco-entrada"],
+      FATAL_10: ["re-saldo", "re-alavancagem", "re-preco-entrada", "re-valor", "re-funding", "re-mmr"] };
     var invalidFields = vm && !vm.ok ? errorFields[vm.codigo] || [] : [];
     ["re-saldo", "re-alavancagem", "re-preco-entrada", "re-valor", "re-funding", "re-mmr"].forEach(function (id) {
       var field = document.getElementById(id);
@@ -417,7 +420,9 @@
       pnlEl.setAttribute("data-sign", vm.pnlNaoRealizado >= 0 ? "positive" : "negative");
     }
     setText("re-equity", fmtUsd(vm.equityAtual));
-    setText("re-plq", vm.precoLiquidacao === null ? "Sem preço positivo" : fmtUsd(vm.precoLiquidacao));
+    setText("re-plq", vm.estadoRisco === "LIQUIDACAO"
+      ? "Possível liquidação · déficit " + fmtUsd(Math.max(0, vm.deficitAtual))
+      : vm.precoLiquidacao === null ? "Inatingível" : fmtUsd(vm.precoLiquidacao));
     renderLiquidationDistance(vm.distanciaLiquidacaoPercentual, vm.estadoRisco);
     // §4 etapa anterior: "+12%" = ganho, nunca "perda de -12%".
     var resEl = document.getElementById("re-res");

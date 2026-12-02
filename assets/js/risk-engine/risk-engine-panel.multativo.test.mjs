@@ -178,6 +178,15 @@ function savedOf(store, asset) {
 /* ---------- Testes ---------- */
 
 describe("boot / restore", () => {
+  it("MMR decimal persistido é exibido em percentual e volta ao motor como decimal", () => {
+    const store = new Map([
+      ["risk:BTC", { simbolo: "BTC", moedaConta: "USD", saldoCorretora: 5000, alavancagem: 5, ordens: [{ moeda: "USD", preco: 60000, valor: 10000 }], fundingCustoAcumulado: 0, mmr: 0.005, lado: "LONG" }],
+      ["__last", "BTC"],
+    ]);
+    const { doc, panel } = loadPanel({ store });
+    assert.equal(doc._fields["re-mmr"].value, "0.5");
+    assert.equal(panel.readParams().mmr, 0.005);
+  });
   it("restaura BTC salvo e fixa a identidade", () => {
     const store = new Map([
       ["risk:BTC", { simbolo: "BTC", moedaConta: "USD", saldoCorretora: 5000, alavancagem: 10, ordens: [{ moeda: "USD", preco: 60000, valor: 60000 }], fundingCustoAcumulado: 0, mmr: 0, lado: "LONG" }],

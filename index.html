@@ -24,8 +24,8 @@
   <link rel="stylesheet" href="assets/css/painel-ativos.css?v=6" />
   <link rel="stylesheet" href="assets/css/graham.css?v=2" />
 
-  <link rel="stylesheet" href="assets/css/risk-engine-panel.css?v=2" />
-  <link rel="stylesheet" href="assets/css/risk-portfolio-panel.css?v=4" />
+  <link rel="stylesheet" href="assets/css/risk-engine-panel.css?v=3" />
+  <link rel="stylesheet" href="assets/css/risk-portfolio-panel.css?v=5" />
 
 
   <style>
@@ -1347,7 +1347,7 @@
         <div class="re-field"><label for="re-alavancagem"><svg class="re-icon" aria-hidden="true"><use href="#re-icon-layers"/></svg><span>Alavancagem</span></label><input id="re-alavancagem" type="number" value="5" min="1" step="any" aria-describedby="re-erro"></div>
         <div class="re-field"><label for="re-preco-entrada"><svg class="re-icon" aria-hidden="true"><use href="#re-icon-tag"/></svg><span>Preço de entrada (USD)</span></label><input id="re-preco-entrada" type="text" inputmode="decimal" value="52.000,00" aria-describedby="re-erro" autocomplete="off" spellcheck="false" ></div>
         <div class="re-field"><label for="re-valor"><svg class="re-icon" aria-hidden="true"><use href="#re-icon-bars"/></svg><span>Valor da posição (USD)</span></label><input id="re-valor" type="text" inputmode="decimal" value="15.000,00" aria-describedby="re-erro" autocomplete="off" spellcheck="false" title="Valor nocional da posição em USD"></div>
-        <div class="re-field"><label for="re-mmr"><svg class="re-icon" aria-hidden="true"><use href="#re-icon-shield"/></svg><span>MMR (decimal, ex. 0.005)</span></label><button class="re-help" type="button" aria-label="Sobre a taxa MMR" aria-describedby="re-mmr-help">?</button><input id="re-mmr" type="text" inputmode="decimal" value="0" aria-describedby="re-mmr-help re-erro" autocomplete="off" spellcheck="false" ><span class="re-tooltip" id="re-mmr-help" role="tooltip">Taxa de margem de manutenção utilizada no cálculo de liquidação. Informe o valor conforme as regras da plataforma.</span></div>
+        <div class="re-field"><label for="re-mmr"><svg class="re-icon" aria-hidden="true"><use href="#re-icon-shield"/></svg><span>MMR (%)</span></label><button class="re-help" type="button" aria-label="Sobre a taxa MMR" aria-describedby="re-mmr-help">?</button><div class="re-percent-input"><input id="re-mmr" type="text" inputmode="decimal" value="0" aria-describedby="re-mmr-help re-erro" autocomplete="off" spellcheck="false"><span aria-hidden="true">%</span></div><span class="re-tooltip" id="re-mmr-help" role="tooltip">Taxa de margem de manutenção em percentual. Exemplo: informe 0,5 para representar 0,5%.</span></div>
         <div class="re-field"><label for="re-funding"><svg class="re-icon" aria-hidden="true"><use href="#re-icon-percent"/></svg><span>Funding acumulado (USD)</span></label><input id="re-funding" type="text" inputmode="decimal" value="0,00" aria-describedby="re-erro" autocomplete="off" spellcheck="false" ></div>
       </div>
     </section>
@@ -1366,8 +1366,8 @@
         </div>
         <div class="re-out-row">
         <div class="re-cell"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-coins"/></svg>Margem livre</small><strong id="re-livre">—</strong></div>
-        <div class="re-cell"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-chart"/></svg>PnL não realizado</small><strong id="re-pnl">—</strong></div>
         <div class="re-cell"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-wallet"/></svg>Patrimônio</small><strong id="re-equity">—</strong></div>
+        <div class="re-cell"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-chart"/></svg>PnL não realizado</small><strong id="re-pnl">—</strong></div>
         <div class="re-cell"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-percent"/></svg>Distância até liquidação</small><strong id="re-dist">—</strong></div>
         <div class="re-cell"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-bars"/></svg>Resultado atual</small><strong id="re-res">—</strong></div>
         <div class="re-cell re-risk"><small><svg class="re-icon" aria-hidden="true"><use href="#re-icon-shield"/></svg>Estado de risco</small><strong id="re-estado">—</strong></div>
@@ -1500,9 +1500,9 @@
         <article class="rp-card" data-tone="cyan"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-layers"/></svg></span><span class="rp-card-label">Exposição total</span><strong id="rp-exposure">—</strong></article>
         <article class="rp-card" id="rp-pnl-card" data-tone="neutral"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-trend-down"/></svg></span><span class="rp-card-label">P/L acumulado</span><strong id="rp-pnl">—</strong></article>
         <article class="rp-card" data-tone="cyan"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-gauge"/></svg></span><span class="rp-card-label">Alavancagem efetiva</span><strong id="rp-leverage">—</strong></article>
-        <article class="rp-card" id="rp-drop-card" data-tone="amber"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-percent"/></svg></span><span class="rp-card-label">Queda uniforme até patrimônio zero</span><strong id="rp-drop">—</strong></article>
+        <article class="rp-card" id="rp-drop-card" data-tone="amber"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-percent"/></svg></span><span class="rp-card-label">Resistência teórica</span><strong id="rp-drop">—</strong><span class="rp-card-secondary"><span>Adversa</span> <b id="rp-adverse">—</b></span></article>
         <article class="rp-card" data-tone="green"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-shield"/></svg></span><span class="rp-card-label">Perda adicional suportável</span><strong id="rp-loss">—</strong></article>
-        <article class="rp-card" id="rp-risk-card" data-tone="neutral"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-alert"/></svg></span><span class="rp-card-label">Estado de risco</span><strong id="rp-risk">—</strong></article>
+        <article class="rp-card" id="rp-risk-card" data-tone="neutral"><span class="rp-card-ico"><svg class="rp-ico" aria-hidden="true"><use href="#rp-i-alert"/></svg></span><span class="rp-card-label">Estado de risco</span><strong id="rp-risk">—</strong><span id="rp-divergent-alert" class="rp-divergent-alert" role="status" hidden>Risco divergente</span></article>
       </div>
       <div class="rp-summary-foot">
         <svg class="rp-ico" aria-hidden="true"><use href="#rp-i-info"/></svg>
@@ -1826,10 +1826,10 @@
 <script src="assets/js/utils.js"></script>
 <script src="assets/js/risk-engine/risk-engine.js?v=4"></script>
 <script src="assets/js/risk-engine/risk-engine-adapter.js?v=4"></script>
-<script src="assets/js/risk-engine/risk-engine-panel.js"></script>
+<script src="assets/js/risk-engine/risk-engine-panel.js?v=2"></script>
 <script src="assets/js/risk-engine/risk-portfolio-engine.js?v=3"></script>
 <script src="assets/js/risk-engine/risk-portfolio-adapter.js?v=3"></script>
-<script src="assets/js/risk-engine/risk-portfolio-panel.js?v=3"></script>
+<script src="assets/js/risk-engine/risk-portfolio-panel.js?v=4"></script>
 <script src="assets/js/services/alertEngine.js"></script>
 <script src="assets/js/chart/dynamicSR.js"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>

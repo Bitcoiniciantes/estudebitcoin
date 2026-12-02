@@ -73,19 +73,17 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
       };
     });
     const expectedVisuals = [
-      [35, 'SEGURO', 'comfortable', 'CONFORTÁVEL', 'rgb(16, 59, 43)', 'rgb(34, 197, 94)', 'rgb(74, 222, 128)'],
-      [24.86, 'SEGURO', 'safe', 'SEGURO', 'rgb(18, 55, 44)', 'rgb(22, 163, 74)', 'rgb(74, 222, 128)'],
-      [15, 'SEGURO', 'attention', 'ATENÇÃO', 'rgb(68, 56, 15)', 'rgb(234, 179, 8)', 'rgb(250, 204, 21)'],
-      [8, 'SEGURO', 'elevated', 'RISCO ELEVADO', 'rgb(69, 29, 40)', 'rgb(244, 63, 94)', 'rgb(251, 113, 133)'],
-      [3, 'SEGURO', 'critical', 'CRÍTICO', 'rgb(91, 21, 32)', 'rgb(239, 68, 68)', 'rgb(255, 64, 64)'],
-      [-1, 'LIQUIDACAO', 'critical', 'CRÍTICO', 'rgb(91, 21, 32)', 'rgb(239, 68, 68)', 'rgb(255, 64, 64)'],
-      [null, 'SEGURO', 'unavailable', 'INDISPONÍVEL', 'rgb(31, 41, 55)', 'rgb(100, 116, 139)', 'rgb(203, 213, 225)'],
+      [35, 'SEGURO', 'safe', 'SEGURO', 'rgb(18, 55, 44)', 'rgb(22, 163, 74)', 'rgb(74, 222, 128)'],
+      [8, 'ATENCAO', 'attention', 'ATENÇÃO', 'rgb(68, 56, 15)', 'rgb(234, 179, 8)', 'rgb(250, 204, 21)'],
+      [3, 'CRITICO', 'critical', 'CRÍTICO', 'rgb(91, 21, 32)', 'rgb(239, 68, 68)', 'rgb(255, 64, 64)'],
+      [-1, 'LIQUIDACAO', 'critical', 'POSSÍVEL LIQUIDAÇÃO', 'rgb(91, 21, 32)', 'rgb(239, 68, 68)', 'rgb(255, 64, 64)'],
+      [null, 'LIQUIDACAO_INATINGIVEL', 'unavailable', 'INATINGÍVEL', 'rgb(31, 41, 55)', 'rgb(100, 116, 139)', 'rgb(203, 213, 225)'],
     ];
     const transitionBlock = await page.addStyleTag({ content: '#re-painel .re-cell:has(#re-dist), #re-painel #re-dist, #re-painel .re-cell:has(#re-dist) .re-icon { transition: none !important; }' });
     for (const [distance, risk, key, classification, background, border, color] of expectedVisuals) {
       await page.evaluate(({ distance, risk }) => window.RiskEnginePanel.render({
         ok: true, quantidadeAtivo: 1, precoMedio: 100, margemRetida: 10, margemLivre: 90,
-        pnlNaoRealizado: 0, equityAtual: 100, equityLiquidacao: 0, precoLiquidacao: 50,
+        pnlNaoRealizado: 0, equityAtual: 100, equityLiquidacao: 0, deficitAtual: risk === 'LIQUIDACAO' ? 12.5 : -100, precoLiquidacao: 50,
         distanciaLiquidacaoPercentual: distance, resultadoEquityPercentual: 0,
         estadoRisco: risk, lado: 'LONG'
       }, 100), { distance, risk });
@@ -97,11 +95,11 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
     assert.equal((await visualState()).transition, '0.2s, 0.2s, 0.2s');
     // Tick e edição de parâmetro percorrem o mesmo render em tempo real.
     await fillBase();
-    assert.equal((await visualState()).key, 'comfortable');
+    assert.equal((await visualState()).key, 'safe');
     await tick(1000);
-    assert.equal((await visualState()).key, 'elevated');
-    await field('re-saldo').fill('1.100,00');
     assert.equal((await visualState()).key, 'attention');
+    await field('re-saldo').fill('1.100,00');
+    assert.equal((await visualState()).key, 'safe');
     await fillBase();
 
     for (const [id, value, property, expected] of [
@@ -109,7 +107,7 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
       ['re-alavancagem', '4', 'alavancagem', 4],
       ['re-preco-entrada', '1.600,12345678', 'entry', 1600.12345678],
       ['re-valor', '2.400,25', 'notional', 2400.25],
-      ['re-mmr', '0,005', 'mmr', 0.005],
+      ['re-mmr', '0,5', 'mmr', 0.005],
       ['re-funding', '12,1256789', 'fundingCustoAcumulado', 12.1256789]
     ]) {
       await field(id).fill(value);
@@ -119,7 +117,7 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
       assert.equal(actual, expected, id + ' must keep precision after blur');
       await compare();
     }
-    await field('re-mmr').fill('0.005');
+    await field('re-mmr').fill('0.5');
     await compare();
     assert.equal((await page.evaluate(() => window.RiskEnginePanel.readParams())).mmr, 0.005);
     await field('re-preco-entrada').fill('0,000000000000000000001');
@@ -137,7 +135,7 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
       ['re-alavancagem', ['', '0', '-2'], 'FATAL_05'],
       ['re-preco-entrada', ['', '0', '-1', 'NaN'], 'FATAL_01'],
       ['re-valor', ['', '0', '-1', 'Infinity'], 'FATAL_01'],
-      ['re-mmr', ['', '-0,001', '1', '0.005abc'], 'FATAL_08'],
+      ['re-mmr', ['', '-0,001', '100', '0.005abc'], 'FATAL_08'],
       ['re-funding', ['', '-10', '10USD'], 'FATAL_07']
     ]) {
       for (const value of values) {
@@ -150,6 +148,15 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
         assert.equal(await field('re-estado').getAttribute('data-estado'), '');
         assert.ok(await field('re-erro').isVisible());
       }
+    }
+    for (const [code, ids] of [
+      ['FATAL_02', ['re-preco-entrada', 're-valor']],
+      ['FATAL_03', ['re-preco-entrada', 're-valor']],
+      ['FATAL_06', ['re-preco-entrada']],
+      ['FATAL_10', ['re-saldo', 're-alavancagem', 're-preco-entrada', 're-valor', 're-funding', 're-mmr']]
+    ]) {
+      await page.evaluate((code) => window.RiskEnginePanel.render({ ok: false, codigo: code, mensagem: code }, null), code);
+      for (const id of ids) assert.equal(await field(id).getAttribute('aria-invalid'), 'true', code + ' → ' + id);
     }
     await fillBase();
     for (const [value, expected] of [['1.000', 1000], ['1000.25', 1000.25], ['1.000,25', 1000.25]]) {
@@ -171,7 +178,18 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
       await compare();
       assert.equal(await field('re-estado').getAttribute('data-estado'), state);
       assert.equal(await field('re-estado').textContent(), label);
+      if (state === 'LIQUIDACAO') {
+        assert.match(await field('re-plq').textContent(), /^Possível liquidação · déficit \$ /);
+        assert.doesNotMatch(await field('re-plq').textContent(), /909/);
+      }
     }
+    await page.evaluate(() => window.RiskEnginePanel.render({
+      ok: true, quantidadeAtivo: 1, precoMedio: 100, margemRetida: 10, margemLivre: 90,
+      pnlNaoRealizado: 0, equityAtual: 100, equityLiquidacao: 0, deficitAtual: -100,
+      precoLiquidacao: null, distanciaLiquidacaoPercentual: null, resultadoEquityPercentual: 0,
+      estadoRisco: 'LIQUIDACAO_INATINGIVEL', lado: 'LONG'
+    }, 100));
+    assert.equal(await field('re-plq').textContent(), 'Inatingível');
     await field('re-simbolo').selectOption('SOL');
     assert.match(await field('re-preco-atual').textContent(), /Aguardando/);
     await field('re-saldo').fill('4.000,00');
@@ -224,6 +242,13 @@ test('Risk Engine: controls, original calculations, errors and responsive layout
       // Fixed site navigation is outside the panel and would overlay a tall
       // element capture; hide it only in the screenshot, not during tests.
       await page.locator('#re-painel').screenshot({ path: output + '/risk-' + width + '.png',
+        style: '.dash-header { visibility: hidden !important; }' });
+    }
+    await page.setViewportSize({ width: 1366, height: 1080 });
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      assert.notEqual(await page.locator('#re-painel').evaluate(e => getComputedStyle(e).backgroundColor), 'rgba(0, 0, 0, 0)');
+      await page.locator('#re-painel').screenshot({ path: output + '/risk-' + scheme + '-1366.png',
         style: '.dash-header { visibility: hidden !important; }' });
     }
     await page.emulateMedia({ reducedMotion: 'reduce' });

@@ -131,7 +131,7 @@
     var referenceBalance = Number(rawBalance);
     if (!Number.isFinite(referenceBalance) || referenceBalance < 0) return false;
     var seen = {}, next = [];
-    for (var i = 0; i < data.positions.length; i++) { var p = data.positions[i], s = symbol(p && p.symbol), m = market(p && p.market), key = m + ":" + s; if (!valid(p) || seen[key]) return false; seen[key] = true; next.push({ id: typeof p.id === "string" ? p.id : "rp-" + m + "-" + s, market: m, symbol: s, side: p.side, quantity: Number(p.quantity), averagePrice: Number(p.averagePrice) }); }
+    for (var i = 0; i < data.positions.length; i++) { var p = data.positions[i], s = symbol(p && p.symbol), m = market(p && p.market), key = m + ":" + s + ":" + (p && p.side); if (!valid(p) || seen[key]) return false; seen[key] = true; next.push({ id: typeof p.id === "string" ? p.id : "rp-" + m + "-" + s + "-" + p.side, market: m, symbol: s, side: p.side, quantity: Number(p.quantity), averagePrice: Number(p.averagePrice) }); }
     positions = next; balance = referenceBalance; referenceAt = typeof data.referenceTimestamp === "string" ? data.referenceTimestamp : null; referencePrices = {};
     var settings = data.settings || {}; initial = null; power = settings.tradingPower != null && Number.isFinite(Number(settings.tradingPower)) ? Number(settings.tradingPower) : null;
     ensureRefs();
@@ -283,6 +283,10 @@
     var alert = $("#rp-liquidation-alert");
     if (alert) alert.hidden = !visible;
   }
+  function setDivergentAlert(visible) {
+    var alert = $("#rp-divergent-alert");
+    if (alert) alert.hidden = !visible;
+  }
   function updateEssentials() { /* seção essencial simplificada: saldo na corretora como referência */ }
   function renderRows() {
     var sig = positionSignature();
@@ -314,10 +318,11 @@
     }
     text("#rp-valid-quotes", validQuotes + " de " + positions.length + " ativos com cotação");
     if (!result || !result.success) {
-      ["#rp-equity", "#rp-exposure", "#rp-pnl", "#rp-leverage", "#rp-drop", "#rp-loss", "#rp-risk", "#rp-invested", "#rp-market", "#rp-table-pnl"].forEach(function (id) { text(id, "—", ""); });
+      ["#rp-equity", "#rp-exposure", "#rp-pnl", "#rp-leverage", "#rp-drop", "#rp-adverse", "#rp-loss", "#rp-risk", "#rp-invested", "#rp-market", "#rp-table-pnl"].forEach(function (id) { text(id, "—", ""); });
       ["#rp-equity", "#rp-pnl", "#rp-leverage", "#rp-drop", "#rp-loss", "#rp-risk"].forEach(function (id) { var el = $(id); if (el) el.title = ""; });
       ["#rp-pnl-card", "#rp-equity-card", "#rp-risk-card"].forEach(function (id) { var el = $(id); if (el) el.dataset.tone = "neutral"; });
       setLiquidationAlert(false);
+      setDivergentAlert(false);
       last = null; updateRows(null); return;
     }
     last = result;
@@ -326,14 +331,16 @@
     var partialNote = "Métricas consolidadas incompletas: " + validQuotes + " de " + positions.length + " cotações.";
     text("#rp-equity", informed ? usd(result.equity) + (complete ? "" : " (parcial)") : "Aguardando depósito", informed && result.equity < 0 ? "rp-negative" : "");
     setLiquidationAlert(informed && complete && result.equity <= 0);
+    setDivergentAlert(informed && complete && result.divergentRisk === true);
     text("#rp-exposure", usd(result.exposure) + (complete ? "" : " (parcial)"));
     text("#rp-pnl", usd(result.pnlTotal) + (complete ? "" : " (parcial)"), result.pnlTotal < 0 ? "rp-negative" : result.pnlTotal > 0 ? "rp-positive" : "");
     var dropLabel = $("#rp-drop-card .rp-card-label");
-    if (dropLabel) dropLabel.textContent = result.uniformDirection === "alta" ? "Alta uniforme até patrimônio zero" : "Queda uniforme até patrimônio zero";
+    if (dropLabel) dropLabel.textContent = result.uniformDirection === "alta" ? "Resistência uniforme à alta" : "Resistência uniforme à queda";
     if (informed) {
       if (!complete) {
         insufficient("#rp-leverage", "Indisponível", partialNote);
         insufficient("#rp-drop", "Indisponível", partialNote);
+        insufficient("#rp-adverse", "Indisponível", partialNote);
         insufficient("#rp-loss", "Indisponível", partialNote);
         text("#rp-risk", "INDETERMINADO", RISK_CLASS["INDETERMINADO"]);
         var partialRisk = $("#rp-risk"); if (partialRisk) partialRisk.title = partialNote;
@@ -344,12 +351,15 @@
           text("#rp-drop", "Neutro");
           var dropNeutral = $("#rp-drop"); if (dropNeutral) dropNeutral.title = result.riskNote || "Carteira direcionalmente neutra.";
         } else if (result.distanceExceeds100 && result.uniformDirection === "queda") {
-          text("#rp-drop", "> 100% (não esgota)");
+          text("#rp-drop", fmt(result.uniformDistanceRaw) + "% teóricos");
           var dropLong = $("#rp-drop"); if (dropLong) dropLong.title = result.riskNote || "Queda uniforme não esgota integralmente o patrimônio.";
         } else {
           text("#rp-drop", result.uniformDropToZero === null ? "Não aplicável" : fmt(result.uniformDropToZero) + "%");
           var dropEl = $("#rp-drop"); if (dropEl) dropEl.title = result.riskNote || "";
         }
+        if (result.adverseDistancePercent === null) text("#rp-adverse", "Não aplicável");
+        else if (result.adverseExceeds100) text("#rp-adverse", fmt(result.adverseDistancePercent) + "% teóricos");
+        else text("#rp-adverse", fmt(result.adverseDistancePercent) + "%");
         text("#rp-loss", usd(result.additionalLossSupported));
         var lossEl = $("#rp-loss"); if (lossEl) lossEl.title = result.liquidationModel === "THEORETICAL" ? "Patrimônio teórico; a liquidação efetiva depende das regras da corretora." : "";
         text("#rp-risk", result.riskState, RISK_CLASS[result.riskState] || "");
@@ -358,6 +368,7 @@
     } else {
       unavailable("#rp-leverage", "Indisponível");
       unavailable("#rp-drop", "Indisponível");
+      unavailable("#rp-adverse", "Indisponível");
       unavailable("#rp-loss", "Indisponível");
       text("#rp-risk", "Depósito não informado", RISK_CLASS["INDETERMINADO"]);
       var riskHint = $("#rp-risk"); if (riskHint) riskHint.title = "Informe o valor depositado na corretora para avaliar o risco de liquidação.";
@@ -434,15 +445,14 @@
   function add() {
     var s = selectedSymbol(), side = $("#rp-side").value, quantity = num($("#rp-quantity").value, "quantity"), price = num($("#rp-average").value, "money"), m = activeMarket;
     if (!s || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(price) || price <= 0) return status("Ativo, quantidade e preço médio devem ser positivos (quantidade com até 8 casas decimais).");
-    var old = positions.filter(function (p) { return p.symbol === s && market(p.market) === m; })[0];
+    var old = positions.filter(function (p) { return p.symbol === s && market(p.market) === m && p.side === side; })[0];
     if (old) {
-      if (old.side !== side) return status("Não é permitido inverter o lado na mesma posição.");
       var updated = host.RiskPortfolioEngine.addPurchase(old, quantity, price);
       positions[positions.indexOf(old)] = updated;
       referencePrices[refKey(updated)] = updated.averagePrice;
     } else {
       if (positions.length >= MAX) return status("Limite de 10 posições atingido.");
-      positions.push({ id: "rp-" + m + "-" + s, market: m, symbol: s, side: side, quantity: quantity, averagePrice: price });
+      positions.push({ id: "rp-" + m + "-" + s + "-" + side, market: m, symbol: s, side: side, quantity: quantity, averagePrice: price });
       referencePrices[refKey(positions[positions.length - 1])] = price;
     }
     $("#rp-quantity").value = ""; $("#rp-average").value = ""; if (m === "STOCKS") $("#rp-stock-symbol").value = "";

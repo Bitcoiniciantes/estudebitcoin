@@ -563,6 +563,10 @@
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
+#rp-painel .rp-card-secondary { color: #a9c6d2; font-size: 9px; line-height: 1.15; white-space: nowrap; }
+#rp-painel .rp-card-secondary b { color: #f7d37b; font-size: 10px; }
+#rp-painel .rp-divergent-alert { display: inline-flex; width: fit-content; padding: 2px 5px; border: 1px solid rgba(245, 158, 11, .6); border-radius: 999px; color: #ffd274; background: rgba(245, 158, 11, .13); font-size: 9px; font-weight: 800; line-height: 1.1; }
+#rp-painel .rp-divergent-alert[hidden] { display: none !important; }
 #rp-painel .rp-liquidation-alert {
   color: #EF4444;
   font-size: 11px;

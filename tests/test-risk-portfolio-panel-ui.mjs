@@ -65,9 +65,9 @@ test('Risk Engine Multicripto: 5 posições, acúmulo, edição, limite e persis
     assert.equal(s.positions[0].quantity, 2);
     assert.equal(s.positions[0].averagePrice, 65000);
 
-    // Inverter o lado na mesma posição é bloqueado.
+    // Posições opostas no mesmo market:symbol coexistem sem colisão.
     await add('BTC', 'SHORT', '1', '65000');
-    assert.match(await page.locator('#rp-status').textContent(), /inverter/i);
+    assert.equal((await state()).positions.filter(p => p.symbol === 'BTC').length, 2);
 
     // Edição direta na tabela.
     await page.fill('.rp-row[data-index="0"] input[data-field="quantity"]', '3');
@@ -77,8 +77,8 @@ test('Risk Engine Multicripto: 5 posições, acúmulo, edição, limite e persis
 
     for (const [sym, qty, avg] of [['ETH', '2', '2500'], ['SOL', '10', '100'], ['LINK', '100', '12'], ['AVAX', '50', '25']]) await add(sym, 'LONG', qty, avg);
     s = await state();
-    assert.equal(s.positions.length, 5);
-    assert.equal(await page.locator('#rp-add-toggle').isDisabled(), false, 'cinco posições ainda deixam vagas no limite de 10');
+    assert.equal(s.positions.length, 6);
+    assert.equal(await page.locator('#rp-add-toggle').isDisabled(), false, 'seis posições ainda deixam vagas no limite de 10');
 
     await change('rp-balance', '8.000,00');
     await page.waitForTimeout(100);
@@ -87,8 +87,8 @@ test('Risk Engine Multicripto: 5 posições, acúmulo, edição, limite e persis
       return { invested: t('rp-invested'), market: t('rp-market'), pnl: t('rp-pnl'), equity: t('rp-equity'),
         rows: document.querySelectorAll('#rp-positions tr.rp-row').length };
     });
-    assert.equal(ui.rows, 5);
-    assert.equal(ui.invested, (3 * 65000 + 2 * 2500 + 10 * 100 + 100 * 12 + 50 * 25).toLocaleString('pt-BR', { style: 'currency', currency: 'USD' }));
+    assert.equal(ui.rows, 6);
+    assert.equal(ui.invested, (3 * 65000 + 65000 + 2 * 2500 + 10 * 100 + 100 * 12 + 50 * 25).toLocaleString('pt-BR', { style: 'currency', currency: 'USD' }));
 
     const parity = await page.evaluate(() => {
       const st = window.RiskPortfolioPanel.getState();
@@ -99,6 +99,10 @@ test('Risk Engine Multicripto: 5 posições, acúmulo, edição, limite e persis
     });
     assert.equal(parity.ok, true);
     assert.equal(parity.ui, parity.engine.toLocaleString('pt-BR', { style: 'currency', currency: 'USD' }), 'UI mostra o P/L do motor');
+    assert.equal(await page.locator('#rp-divergent-alert').isVisible(), true, 'risco divergente aparece diretamente no card');
+    assert.match(await page.locator('#rp-drop').textContent(), /%/);
+    assert.match(await page.locator('#rp-adverse').textContent(), /%/);
+    await page.locator('#rp-painel').screenshot({ path: output + 'rp-risk-divergent-1440.png' });
 
     // Visitante: nada é persistido; ao recarregar, o exemplo volta com os valores originais.
     await page.reload({ waitUntil: 'domcontentloaded' });
