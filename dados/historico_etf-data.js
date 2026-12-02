@@ -598,5 +598,10 @@ window.BI_ETF_HISTORY = [
     "data": "2026-11-30",
     "fluxoLiquidoUsd": -423452006.6,
     "ativosTotaisUsd": 68945163692.96976
+  },
+  {
+    "data": "2026-12-01",
+    "fluxoLiquidoUsd": -314401135.09999967,
+    "ativosTotaisUsd": 71463984621.07755
   }
 ];
