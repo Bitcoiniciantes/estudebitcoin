@@ -4,8 +4,10 @@
   else { global.RiskPortfolioPanel = factory(global); if (global.document) global.document.readyState === "loading" ? global.document.addEventListener("DOMContentLoaded", global.RiskPortfolioPanel.bind) : global.RiskPortfolioPanel.bind(); }
 })(typeof globalThis !== "undefined" ? globalThis : this, function (host) {
   "use strict";
-  var PANEL = "risk_portfolio", VERSION = 3, MAX = 10, positions = [], balance = 0, referenceAt = null, referencePrices = {}, initial = null, power = null, last = null, bound = false, uid = null, rowsSignature = null, demo = false, activeMarket = "CRYPTO", stocksFetchAt = 0;
+  var PANEL = "risk_portfolio", VERSION = 3, MAX = 10, positions = [], balance = 0, referenceAt = null, referencePrices = {}, initial = null, power = null, last = null, bound = false, uid = null, sessionGeneration = null, lastPullRequestId = 0, lastMutationAt = null, rowsSignature = null, demo = false, activeMarket = "CRYPTO", stocksFetchAt = 0, restoreIssue = null;
+  var FALLBACK_KEY = "eb_panel_risk_portfolio";
   var STOCK_WORKER = "https://bitcoiniciantes-ia.bitcoiniciantes.workers.dev/api/quotes";
+  var OPEN_QUOTE_MAX_AGE_MS = 20 * 60 * 1000, CLOSED_QUOTE_MAX_AGE_MS = 4 * 24 * 60 * 60 * 1000;
   /* Demonstração: só cripto (sem ações). Não é salva até o usuário editar. */
   var DEMO = [
     { symbol: "AVAX", side: "LONG", quantity: 109.5678, averagePrice: 8.21 },
@@ -32,7 +34,8 @@
     "ATENÇÃO": "rp-risk-atencao",
     "ELEVADO": "rp-risk-elevado",
     "CRÍTICO": "rp-risk-critico",
-    "LIMITE TEÓRICO ATINGIDO": "rp-risk-critico",
+    "POSSÍVEL LIQUIDAÇÃO": "rp-risk-critico",
+    "NEUTRO (HEDGE)": "rp-risk-neutro",
     "INDETERMINADO": "rp-risk-indeterminado"
   };
   var RISK_TONE = {
@@ -40,13 +43,52 @@
     "ATENÇÃO": "amber",
     "ELEVADO": "red",
     "CRÍTICO": "red",
-    "LIMITE TEÓRICO ATINGIDO": "red",
+    "POSSÍVEL LIQUIDAÇÃO": "red",
+    "NEUTRO (HEDGE)": "neutral",
     "INDETERMINADO": "neutral"
   };
   function $(s) { return document.querySelector(s); }
-  function num(v) { var s = String(v == null ? "" : v).trim(); if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", "."); var n = Number(s); return Number.isFinite(n) ? n : NaN; }
+  /* Parser pt-BR do painel. Mesma regra de milhar de parseMoeda
+     (risk-engine-panel.js): vírgula = decimal e pontos em grupos de três são
+     milhares; sem vírgula, "3.000" e "1.234.567" são milhares; "3000.12" e
+     "0.03489119" são decimais. O tipo do campo decide o limite de casas e a
+     validação: quantidade aceita até 8 decimais; percentual aceita negativos.
+     Entrada vazia/inválida vira NaN — nunca 0 silencioso. */
+  function parsePtNumber(value, kind) {
+    var s = String(value == null ? "" : value).trim();
+    if (!s) return NaN;
+    s = s.replace(/[\s\u00a0\u202f]/g, "");
+    var n;
+    if (s.indexOf(",") !== -1) {
+      if (!/^[+-]?(?:\d+|\d{1,3}(?:\.\d{3})+),\d+$/.test(s)) return NaN;
+      n = Number(s.replace(/\./g, "").replace(",", "."));
+    } else if (/^[+-]?[1-9]\d{0,2}(?:\.\d{3})+$/.test(s)) {
+      n = Number(s.replace(/\./g, ""));
+    } else if (/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(s)) {
+      n = Number(s);
+    } else {
+      return NaN;
+    }
+    if (!Number.isFinite(n)) return NaN;
+    if (kind === "quantity") {
+      var decimals = (s.split(/[.,]/).pop() || "").length;
+      if (s.indexOf(",") === -1 && /^[+-]?[1-9]\d{0,2}(?:\.\d{3})+$/.test(s)) decimals = 0;
+      if (decimals > 8) return NaN;
+    }
+    return n;
+  }
+  function num(v, kind) { return parsePtNumber(v, kind || "money"); }
   function symbol(s) { return host.BI && host.BI.normalizeSymbol ? host.BI.normalizeSymbol(s) : String(s || "").trim().toUpperCase().replace(/USDT$/, ""); }
   function market(v) { return String(v || "CRYPTO").toUpperCase() === "STOCKS" ? "STOCKS" : "CRYPTO"; }
+  function assetKey(p) { return market(p && p.market) + ":" + symbol(p && p.symbol); }
+  /* Referências mantêm compatibilidade: CRIPTO usa a sigla pura (BTC) e
+     STOCKS usa STOCKS:NVDA — sem colisão entre mercados. */
+  function refKey(p) { return market(p && p.market) === "STOCKS" ? "STOCKS:" + symbol(p && p.symbol) : symbol(p && p.symbol); }
+  function quoteOf(p, q) {
+    if (!p) return null;
+    var m = market(p.market), s = symbol(p.symbol);
+    return (q && (q[m + ":" + s] || (m === "CRYPTO" ? q[s] : null))) || null;
+  }
   function esc(v) { return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function usd(v) { return Number.isFinite(v) ? v.toLocaleString("pt-BR", { style: "currency", currency: "USD" }) : "—"; }
   function fmt(v, d) { return Number.isFinite(v) ? v.toLocaleString("pt-BR", { minimumFractionDigits: d || 2, maximumFractionDigits: d || 2 }) : "—"; }
@@ -70,29 +112,38 @@
     /* Modelo do painel: "Depositado na corretora" = capital depositado (base A).
        Referência contábil alinhada ao preço médio para garantir equity = depositado + PnL. */
     for (var i = 0; i < positions.length; i++) {
-      var s = positions[i].symbol;
-      referencePrices[s] = positions[i].averagePrice;
+      referencePrices[refKey(positions[i])] = positions[i].averagePrice;
     }
   }
   function payload() { return { schemaVersion: VERSION, equityBasis: "deposited", model: "quantfury-account-balance-simulation", referenceBalance: balance, referenceTimestamp: referenceAt, referencePrices: referencePrices, settings: { initialWealth: null, tradingPower: power }, positions: positions.map(function (p) { return { id: p.id, market: market(p.market), symbol: p.symbol, side: p.side, quantity: p.quantity, averagePrice: p.averagePrice, invested: p.quantity * p.averagePrice }; }) }; }
+  function currentSessionGeneration() {
+    return host.EstudeAuth && host.EstudeAuth.getSessionGeneration ? host.EstudeAuth.getSessionGeneration() : null;
+  }
+  function markMutation() { lastMutationAt = new Date().toISOString(); }
   function apply(data) {
     /* Aceita apenas o formato canônico (capital depositado). Estados legados/ambíguos são
        ignorados (persistência do painel pode ser reinicializada) para eliminar interferência
        de referências históricas e garantir resultados determinísticos. */
     if (!data || ![2, VERSION].includes(Number(data.schemaVersion)) || data.equityBasis !== "deposited" || !Array.isArray(data.positions) || data.positions.length > MAX) return false;
+    var rawBalance = data.referenceBalance;
+    if (typeof rawBalance !== "number" && typeof rawBalance !== "string") return false;
+    if (typeof rawBalance === "string" && !rawBalance.trim()) return false;
+    var referenceBalance = Number(rawBalance);
+    if (!Number.isFinite(referenceBalance) || referenceBalance < 0) return false;
     var seen = {}, next = [];
     for (var i = 0; i < data.positions.length; i++) { var p = data.positions[i], s = symbol(p && p.symbol), m = market(p && p.market), key = m + ":" + s; if (!valid(p) || seen[key]) return false; seen[key] = true; next.push({ id: typeof p.id === "string" ? p.id : "rp-" + m + "-" + s, market: m, symbol: s, side: p.side, quantity: Number(p.quantity), averagePrice: Number(p.averagePrice) }); }
-    positions = next; balance = Number(data.referenceBalance) || 0; referenceAt = typeof data.referenceTimestamp === "string" ? data.referenceTimestamp : null; referencePrices = {};
+    positions = next; balance = referenceBalance; referenceAt = typeof data.referenceTimestamp === "string" ? data.referenceTimestamp : null; referencePrices = {};
     var settings = data.settings || {}; initial = null; power = settings.tradingPower != null && Number.isFinite(Number(settings.tradingPower)) ? Number(settings.tradingPower) : null;
     ensureRefs();
-    demo = false; syncDemoNotice(); return true;
+    demo = false; restoreIssue = null; syncDemoNotice(); return true;
   }
   function syncDemoNotice() {
     var el = $("#rp-demo"); if (el) el.hidden = !demo;
     var p = $("#rp-demo-text");
-    if (p) p.innerHTML = uid
+    if (p) p.innerHTML = (uid
       ? "<b>Dados de exemplo.</b> Estas 5 criptomoedas são apenas demonstração e ainda não foram salvas. Edite qualquer campo para guardar a carteira na sua conta."
-      : "<b>Dados de exemplo.</b> Você está como visitante: as alterações não são salvas e, ao recarregar, o exemplo volta. Entre para guardar sua carteira.";
+      : "<b>Dados de exemplo.</b> Você está como visitante: as alterações não são salvas e, ao recarregar, o exemplo volta. Entre para guardar sua carteira.")
+      + (restoreIssue === "incompatible" ? " <b>Sua carteira salva está em um formato antigo e foi preservada; limpe o exemplo para criar uma nova.</b>" : "");
   }
   function seedDemo() {
     demo = true;
@@ -103,23 +154,65 @@
     ensureRefs();
   }
   function clearDemo() {
-    demo = false;
+    demo = false; restoreIssue = null;
     positions = []; balance = 0; referenceAt = null; referencePrices = {}; initial = null; power = null; rowsSignature = null; last = null;
     fillInputs(); configure(); syncDemoNotice();
     status("Exemplo removido. Informe o saldo e adicione suas posições.");
   }
+  function fallbackStore() {
+    try { return host.localStorage || (typeof localStorage !== "undefined" ? localStorage : null); }
+    catch (e) { return null; }
+  }
+  function saveFallback(data) {
+    if (!uid) return false;
+    var store = fallbackStore(); if (!store) return false;
+    try {
+      store.setItem(FALLBACK_KEY, JSON.stringify({ params: data, updatedAt: new Date().toISOString(), owner: uid }));
+      return true;
+    } catch (e) { return false; }
+  }
+  function loadFallback() {
+    if (!uid) return null;
+    var store = fallbackStore(); if (!store) return null;
+    try {
+      var obj = JSON.parse(store.getItem(FALLBACK_KEY));
+      if (!obj || obj.owner !== uid || !obj.params) return null;
+      return obj;
+    } catch (e) { return null; }
+  }
   /* Visitante (sem uid) nunca grava: só memória. Logado confirma a carteira de exemplo. */
   function save() {
     if (!uid) { syncDemoNotice(); status("Modo visitante: as alterações ficam apenas nesta sessão. Entre para salvar."); return false; }
+    /* Carteira salva incompatível nunca é sobrescrita automaticamente por
+       dados de demonstração. O usuário precisa limpar o exemplo antes. */
+    if (demo && restoreIssue) {
+      status("Carteira salva incompatível foi preservada. Limpe o exemplo para criar uma nova carteira.");
+      return false;
+    }
     if (demo) { demo = false; syncDemoNotice(); }
-    var ok = host.PanelSync && host.PanelSync.saveLocal && host.PanelSync.saveLocal(PANEL, payload());
+    markMutation();
+    var data = payload(), ok = false;
+    try {
+      if (host.PanelSync && host.PanelSync.saveLocal) ok = !!host.PanelSync.saveLocal(PANEL, data);
+    } catch (e) { ok = false; }
+    /* PanelSync é opcional: sem ele (ou com falha local), grava no mesmo
+       localStorage do painel — somente para usuário autenticado. */
+    if (!ok) ok = saveFallback(data);
     status(ok ? "Salvo localmente." : "Erro de sincronização.");
     return ok;
   }
   function restore(currentUid) {
     if (!currentUid) return false;
-    var saved = host.PanelSync && host.PanelSync.loadLocal && host.PanelSync.loadLocal(PANEL);
-    return !!(saved && saved.params && saved.owner === currentUid && apply(saved.params));
+    var saved = null;
+    try {
+      if (host.PanelSync && host.PanelSync.loadLocal) saved = host.PanelSync.loadLocal(PANEL);
+    } catch (e) { saved = null; }
+    if (!saved) saved = loadFallback();
+    if (!saved || !saved.params) return false;
+    if (saved.owner !== currentUid) return false;
+    if (apply(saved.params)) { lastMutationAt = typeof saved.updatedAt === "string" ? saved.updatedAt : null; return true; }
+    restoreIssue = "incompatible";
+    return false;
   }
   function adapterState() { return { referenceBalance: balance, referencePrices: referencePrices, positions: positions, equityBasis: "deposited" }; }
   function configure() { var result = host.RiskPortfolioAdapter.configure(adapterState()); render(result || last); }
@@ -164,16 +257,26 @@
   }
   function updateRows(result) {
     var body = $("#rp-positions"); if (!body) return;
-    var bySymbol = {};
-    if (result && result.success && Array.isArray(result.positions)) result.positions.forEach(function (r) { bySymbol[r.symbol] = r; });
+    var byKey = {}, bySymbol = {};
+    if (result && result.success && Array.isArray(result.positions)) result.positions.forEach(function (r) {
+      byKey[r.key || (market(r.market) + ":" + r.symbol)] = r;
+      if (!bySymbol[r.symbol]) bySymbol[r.symbol] = r;
+    });
     var q = quotes();
     Array.prototype.forEach.call(body.querySelectorAll(".rp-row"), function (row, i) {
       var p = positions[i]; if (!p) return;
-      var quote = q[p.symbol], r = bySymbol[p.symbol];
+      var quote = quoteOf(p, q), r = byKey[assetKey(p)] || (market(p.market) === "CRYPTO" ? bySymbol[p.symbol] : null);
+      var available = r && r.quoted !== false && Number.isFinite(r.marketValue);
       setLive(row, "invested", usd(p.quantity * p.averagePrice));
-      setLive(row, "price", quote && quote.price > 0 ? usd(quote.price) + (quote.stale ? " (atrasada)" : "") : "Cotação indisponível");
-      setLive(row, "value", r ? usd(r.marketValue) : "—");
-      setLive(row, "pnl", r ? usd(r.pnl) : "—", r ? (r.pnl < 0 ? "rp-negative" : r.pnl > 0 ? "rp-positive" : "") : "");
+      var quoteLabel = quote && quote.price > 0 ? usd(quote.price) : "Cotação indisponível";
+      if (quote && quote.price > 0) {
+        if (quote.stale) quoteLabel += " (atrasada)";
+        else if (quote.marketState === "CLOSED") quoteLabel += " (Mercado fechado)";
+        else if (quote.market === "STOCKS" && quote.timeKnown === false) quoteLabel += " (horário desconhecido)";
+      }
+      setLive(row, "price", quoteLabel);
+      setLive(row, "value", available ? usd(r.marketValue) : "—");
+      setLive(row, "pnl", available && Number.isFinite(r.pnl) ? usd(r.pnl) : "—", available && Number.isFinite(r.pnl) ? (r.pnl < 0 ? "rp-negative" : r.pnl > 0 ? "rp-positive" : "") : "");
     });
   }
   function setLiquidationAlert(visible) {
@@ -191,30 +294,67 @@
     }
     text("#rp-count", positions.length + " de " + MAX);
   }
+  function insufficient(id, label, note) {
+    text(id, label);
+    var el = $(id); if (el) el.title = note || "";
+  }
   function render(result) {
     renderRows(); updateEssentials();
-    var q = quotes(), validQuotes = positions.filter(function (p) { return q[p.symbol] && q[p.symbol].price > 0; }).length;
-    var stockQuotes = positions.filter(function (p) { return market(p.market) === "STOCKS"; }).map(function (p) { return q[p.symbol]; });
+    var q = quotes(), validQuotes = positions.filter(function (p) { return quoteOf(p, q) && quoteOf(p, q).price > 0; }).length;
+    var missingQuotes = positions.length - validQuotes;
+    var stockQuotes = positions.filter(function (p) { return market(p.market) === "STOCKS"; }).map(function (p) { return quoteOf(p, q); });
     var staleStocks = stockQuotes.some(function (quote) { return quote && quote.stale; });
-    var latestAt = positions.reduce(function (latest, p) { var quote = q[p.symbol], at = quote && new Date(quote.timestamp).getTime(); return Number.isFinite(at) && at > latest ? at : latest; }, 0);
-    text("#rp-updated", validQuotes ? (staleStocks ? "Cotação de STOCKS atrasada" : "Atualizado — " + new Date(latestAt || Date.now()).toLocaleTimeString("pt-BR")) : (positions.length ? "Cotação atrasada ou indisponível" : "Nenhum ativo cadastrado"));
+    var closedStocks = stockQuotes.some(function (quote) { return quote && !quote.stale && quote.marketState === "CLOSED"; });
+    var unknownStockTime = stockQuotes.some(function (quote) { return quote && !quote.stale && quote.timeKnown === false; });
+    var latestAt = positions.reduce(function (latest, p) { var quote = quoteOf(p, q), at = quote && new Date(quote.timestamp).getTime(); return Number.isFinite(at) && at > latest ? at : latest; }, 0);
+    if (positions.length && validQuotes > 0 && missingQuotes > 0) {
+      text("#rp-updated", "Atualizado parcialmente (" + validQuotes + "/" + positions.length + ")" + (staleStocks ? " — cotação de STOCKS atrasada" : closedStocks ? " — Mercado fechado" : unknownStockTime ? " — horário de STOCKS desconhecido" : ""));
+    } else {
+      text("#rp-updated", validQuotes ? (staleStocks ? "Cotação de STOCKS atrasada" : closedStocks ? "Mercado fechado" : unknownStockTime ? "Horário de STOCKS desconhecido" : "Atualizado — " + new Date(latestAt || Date.now()).toLocaleTimeString("pt-BR")) : (positions.length ? "Cotação atrasada ou indisponível" : "Nenhum ativo cadastrado"));
+    }
     text("#rp-valid-quotes", validQuotes + " de " + positions.length + " ativos com cotação");
     if (!result || !result.success) {
-      ["#rp-equity", "#rp-exposure", "#rp-pnl", "#rp-leverage", "#rp-drop", "#rp-loss", "#rp-risk", "#rp-invested", "#rp-market", "#rp-table-pnl"].forEach(function (id) { text(id, "—"); });
+      ["#rp-equity", "#rp-exposure", "#rp-pnl", "#rp-leverage", "#rp-drop", "#rp-loss", "#rp-risk", "#rp-invested", "#rp-market", "#rp-table-pnl"].forEach(function (id) { text(id, "—", ""); });
+      ["#rp-equity", "#rp-pnl", "#rp-leverage", "#rp-drop", "#rp-loss", "#rp-risk"].forEach(function (id) { var el = $(id); if (el) el.title = ""; });
+      ["#rp-pnl-card", "#rp-equity-card", "#rp-risk-card"].forEach(function (id) { var el = $(id); if (el) el.dataset.tone = "neutral"; });
       setLiquidationAlert(false);
       last = null; updateRows(null); return;
     }
     last = result;
     var informed = hasBalance();
-    text("#rp-equity", informed ? usd(result.equity) : "Aguardando depósito", informed && result.equity < 0 ? "rp-negative" : "");
-    setLiquidationAlert(informed && result.equity <= 0);
-    text("#rp-exposure", usd(result.exposure));
-    text("#rp-pnl", usd(result.pnlTotal), result.pnlTotal < 0 ? "rp-negative" : result.pnlTotal > 0 ? "rp-positive" : "");
+    var complete = result.quotesComplete !== false;
+    var partialNote = "Métricas consolidadas incompletas: " + validQuotes + " de " + positions.length + " cotações.";
+    text("#rp-equity", informed ? usd(result.equity) + (complete ? "" : " (parcial)") : "Aguardando depósito", informed && result.equity < 0 ? "rp-negative" : "");
+    setLiquidationAlert(informed && complete && result.equity <= 0);
+    text("#rp-exposure", usd(result.exposure) + (complete ? "" : " (parcial)"));
+    text("#rp-pnl", usd(result.pnlTotal) + (complete ? "" : " (parcial)"), result.pnlTotal < 0 ? "rp-negative" : result.pnlTotal > 0 ? "rp-positive" : "");
+    var dropLabel = $("#rp-drop-card .rp-card-label");
+    if (dropLabel) dropLabel.textContent = result.uniformDirection === "alta" ? "Alta uniforme até patrimônio zero" : "Queda uniforme até patrimônio zero";
     if (informed) {
-      text("#rp-leverage", result.leverage === null ? "Patrimônio não positivo" : fmt(result.leverage) + "x");
-      text("#rp-drop", result.uniformDropToZero === null ? "Não aplicável" : fmt(result.uniformDropToZero) + "%");
-      text("#rp-loss", usd(result.additionalLossSupported));
-      text("#rp-risk", result.riskState, RISK_CLASS[result.riskState] || "");
+      if (!complete) {
+        insufficient("#rp-leverage", "Indisponível", partialNote);
+        insufficient("#rp-drop", "Indisponível", partialNote);
+        insufficient("#rp-loss", "Indisponível", partialNote);
+        text("#rp-risk", "INDETERMINADO", RISK_CLASS["INDETERMINADO"]);
+        var partialRisk = $("#rp-risk"); if (partialRisk) partialRisk.title = partialNote;
+      } else {
+        text("#rp-leverage", result.leverage === null ? "Patrimônio não positivo" : fmt(result.leverage) + "x");
+        var levEl = $("#rp-leverage"); if (levEl) levEl.title = result.riskNote && result.hedge ? result.riskNote : "";
+        if (result.riskState === "NEUTRO (HEDGE)") {
+          text("#rp-drop", "Neutro");
+          var dropNeutral = $("#rp-drop"); if (dropNeutral) dropNeutral.title = result.riskNote || "Carteira direcionalmente neutra.";
+        } else if (result.distanceExceeds100 && result.uniformDirection === "queda") {
+          text("#rp-drop", "> 100% (não esgota)");
+          var dropLong = $("#rp-drop"); if (dropLong) dropLong.title = result.riskNote || "Queda uniforme não esgota integralmente o patrimônio.";
+        } else {
+          text("#rp-drop", result.uniformDropToZero === null ? "Não aplicável" : fmt(result.uniformDropToZero) + "%");
+          var dropEl = $("#rp-drop"); if (dropEl) dropEl.title = result.riskNote || "";
+        }
+        text("#rp-loss", usd(result.additionalLossSupported));
+        var lossEl = $("#rp-loss"); if (lossEl) lossEl.title = result.liquidationModel === "THEORETICAL" ? "Patrimônio teórico; a liquidação efetiva depende das regras da corretora." : "";
+        text("#rp-risk", result.riskState, RISK_CLASS[result.riskState] || "");
+        var riskHint = $("#rp-risk"); if (riskHint) riskHint.title = result.riskNote || "";
+      }
     } else {
       unavailable("#rp-leverage", "Indisponível");
       unavailable("#rp-drop", "Indisponível");
@@ -223,26 +363,26 @@
       var riskHint = $("#rp-risk"); if (riskHint) riskHint.title = "Informe o valor depositado na corretora para avaliar o risco de liquidação.";
     }
     text("#rp-invested", usd(result.investedTotal));
-    text("#rp-market", usd(result.marketValue));
-    text("#rp-table-pnl", usd(result.pnlTotal), result.pnlTotal < 0 ? "rp-negative" : result.pnlTotal > 0 ? "rp-positive" : "");
-    var pnlCard = $("#rp-pnl-card"); if (pnlCard) pnlCard.dataset.tone = result.pnlTotal < 0 ? "red" : result.pnlTotal > 0 ? "green" : "neutral";
-    var equityCard = $("#rp-equity-card"); if (equityCard) { equityCard.dataset.tone = informed ? "green" : "neutral"; var eq = $("#rp-equity"); if (eq) eq.title = informed ? "" : "Informe o valor depositado na corretora para calcular o patrimônio."; }
-    var riskCard = $("#rp-risk-card"); if (riskCard) riskCard.dataset.tone = informed ? (RISK_TONE[result.riskState] || "neutral") : "neutral";
+    text("#rp-market", usd(result.marketValue) + (complete ? "" : " (parcial)"));
+    text("#rp-table-pnl", usd(result.pnlTotal) + (complete ? "" : " (parcial)"), result.pnlTotal < 0 ? "rp-negative" : result.pnlTotal > 0 ? "rp-positive" : "");
+    var pnlCard = $("#rp-pnl-card"); if (pnlCard) pnlCard.dataset.tone = !complete ? "neutral" : result.pnlTotal < 0 ? "red" : result.pnlTotal > 0 ? "green" : "neutral";
+    var equityCard = $("#rp-equity-card"); if (equityCard) { equityCard.dataset.tone = informed && complete ? "green" : "neutral"; var eq = $("#rp-equity"); if (eq) eq.title = !informed ? "Informe o valor depositado na corretora para calcular o patrimônio." : (!complete ? partialNote : ""); }
+    var riskCard = $("#rp-risk-card"); if (riskCard) riskCard.dataset.tone = informed && complete ? (RISK_TONE[result.riskState] || "neutral") : "neutral";
     updateRows(result);
   }
   function fillInputs() {
     $("#rp-balance").value = (balance > 0 || referenceAt != null) ? fmt(balance, 2) : "";
     updateEssentials();
   }
-  function reset() { positions = []; balance = 0; referenceAt = null; referencePrices = {}; initial = null; power = null; rowsSignature = null; demo = false; syncDemoNotice(); fillInputs(); configure(); }
+  function reset() { positions = []; balance = 0; referenceAt = null; referencePrices = {}; initial = null; power = null; rowsSignature = null; demo = false; restoreIssue = null; syncDemoNotice(); fillInputs(); configure(); }
   function applyDeposit() {
-    var v = num($("#rp-balance").value);
+    var v = num($("#rp-balance").value, "money");
     if (!Number.isFinite(v) || v < 0) return status("Informe um valor de depósito válido.");
     balance = v;
     if (referenceAt == null) {
       referenceAt = new Date().toISOString();
       referencePrices = {};
-      positions.forEach(function (p) { referencePrices[p.symbol] = p.averagePrice; });
+      positions.forEach(function (p) { referencePrices[refKey(p)] = p.averagePrice; });
     } else {
       ensureRefs();
     }
@@ -259,36 +399,51 @@
   function fetchStockQuotes(force) {
     var assets = positions.filter(function (p) { return market(p.market) === "STOCKS"; }).map(function (p) { return p.symbol; });
     assets = assets.filter(function (s, i) { return assets.indexOf(s) === i; });
-    if (!assets.length || (!force && Date.now() - stocksFetchAt < 20000)) return Promise.resolve();
+    if (!assets.length || (!force && Date.now() - stocksFetchAt < 20000)) return Promise.resolve({ ok: true, missing: [] });
     stocksFetchAt = Date.now();
     return fetch(STOCK_WORKER + "?assets=" + encodeURIComponent(assets.join(",")) + "&window=24h", { cache: "no-store" })
       .then(function (response) { if (!response.ok) throw new Error("Worker HTTP " + response.status); return response.json(); })
       .then(function (payload) {
         if (!payload || !Array.isArray(payload.quotes)) throw new Error("Payload de STOCKS inválido");
+        /* `updatedAt` continua sendo a hora de obtenção do payload. O frescor
+           da cotação usa exclusivamente `marketTimestamp` por ativo. */
+        var receivedAt = payload.updatedAt != null ? new Date(payload.updatedAt).getTime() : NaN;
+        if (!Number.isFinite(receivedAt)) throw new Error("Payload de STOCKS sem updatedAt válido");
         var seen = {};
         payload.quotes.forEach(function (quote) {
           var s = symbol(quote && quote.symbol), price = Number(quote && quote.price);
           if (!s || !Number.isFinite(price) || price <= 0) return;
+          var marketState = String(quote.marketState || "UNKNOWN").toUpperCase();
+          if (["REGULAR", "CLOSED", "PRE", "POST"].indexOf(marketState) === -1) marketState = "UNKNOWN";
+          var marketAt = quote.marketTimestamp != null ? new Date(quote.marketTimestamp).getTime() : NaN;
+          var timeKnown = Number.isFinite(marketAt);
+          var ageLimit = marketState === "CLOSED" ? CLOSED_QUOTE_MAX_AGE_MS : OPEN_QUOTE_MAX_AGE_MS;
+          var quoteStale = !timeKnown || Date.now() - marketAt > ageLimit || marketAt - Date.now() > 60 * 1000;
           seen[s] = true;
-          host.dispatchEvent(new CustomEvent("estudebitcoin:ticker-price", { detail: { symbol: s, price: price, market: "STOCKS", source: quote.source || "Yahoo Finance", timestamp: payload.updatedAt || new Date().toISOString(), stale: false } }));
+          host.dispatchEvent(new CustomEvent("estudebitcoin:ticker-price", { detail: { symbol: s, price: price, market: "STOCKS", source: quote.source || "Yahoo Finance", timestamp: timeKnown ? new Date(marketAt).toISOString() : null, marketTimestamp: timeKnown ? new Date(marketAt).toISOString() : null, marketState: marketState, timeKnown: timeKnown, stale: quoteStale } }));
         });
-        assets.forEach(function (s) { if (!seen[s]) { if (host.RiskPortfolioAdapter.markStale) host.RiskPortfolioAdapter.markStale(s); status("Cotação indisponível ou atrasada para " + s + ". Mantida a última cotação válida."); } });
+        var missing = assets.filter(function (s) { return !seen[s]; });
+        missing.forEach(function (s) { if (host.RiskPortfolioAdapter.markStale) host.RiskPortfolioAdapter.markStale(s, "STOCKS"); });
+        return { ok: true, missing: missing };
       })
-      .catch(function () { assets.forEach(function (s) { if (host.RiskPortfolioAdapter.markStale) host.RiskPortfolioAdapter.markStale(s); }); status("Falha ao atualizar STOCKS. Mantida a última cotação válida."); });
+      .catch(function () {
+        assets.forEach(function (s) { if (host.RiskPortfolioAdapter.markStale) host.RiskPortfolioAdapter.markStale(s, "STOCKS"); });
+        return { ok: false, missing: assets };
+      });
   }
   function add() {
-    var s = selectedSymbol(), side = $("#rp-side").value, quantity = num($("#rp-quantity").value), price = num($("#rp-average").value), m = activeMarket;
-    if (!s || quantity <= 0 || price <= 0) return status("Ativo, quantidade e preço médio devem ser positivos.");
+    var s = selectedSymbol(), side = $("#rp-side").value, quantity = num($("#rp-quantity").value, "quantity"), price = num($("#rp-average").value, "money"), m = activeMarket;
+    if (!s || !Number.isFinite(quantity) || quantity <= 0 || !Number.isFinite(price) || price <= 0) return status("Ativo, quantidade e preço médio devem ser positivos (quantidade com até 8 casas decimais).");
     var old = positions.filter(function (p) { return p.symbol === s && market(p.market) === m; })[0];
     if (old) {
       if (old.side !== side) return status("Não é permitido inverter o lado na mesma posição.");
       var updated = host.RiskPortfolioEngine.addPurchase(old, quantity, price);
       positions[positions.indexOf(old)] = updated;
-      referencePrices[s] = updated.averagePrice;
+      referencePrices[refKey(updated)] = updated.averagePrice;
     } else {
       if (positions.length >= MAX) return status("Limite de 10 posições atingido.");
       positions.push({ id: "rp-" + m + "-" + s, market: m, symbol: s, side: side, quantity: quantity, averagePrice: price });
-      referencePrices[s] = price;
+      referencePrices[refKey(positions[positions.length - 1])] = price;
     }
     $("#rp-quantity").value = ""; $("#rp-average").value = ""; if (m === "STOCKS") $("#rp-stock-symbol").value = "";
     closeAddForm();
@@ -298,16 +453,23 @@
   function openAddForm() { var form = $("#rp-add-form"); if (!form || positions.length >= MAX) return; form.hidden = false; setMarket(activeMarket); var s = activeMarket === "STOCKS" ? $("#rp-stock-symbol") : $("#rp-symbol"); if (s && s.focus) s.focus(); }
   function closeAddForm() { var form = $("#rp-add-form"); if (form) form.hidden = true; }
   function refreshQuotes() {
-    fetchStockQuotes(true).then(function () { var result = host.RiskPortfolioAdapter.configure(adapterState()); render(result || last); var q = quotes(), n = positions.filter(function (p) { return q[p.symbol] && q[p.symbol].price > 0; }).length; status(positions.length ? "Cotações atualizadas — " + n + " de " + positions.length + " ativos." : "Nenhuma posição para atualizar."); });
+    fetchStockQuotes(true).then(function (info) {
+      var result = host.RiskPortfolioAdapter.configure(adapterState()); render(result || last);
+      var q = quotes(), n = positions.filter(function (p) { return quoteOf(p, q) && quoteOf(p, q).price > 0; }).length;
+      if (!info || info.ok === false) status("Falha ao atualizar STOCKS. Mantida a última cotação válida.");
+      else if (info.missing && info.missing.length) status("Cotação indisponível ou atrasada para " + info.missing.join(", ") + ". Mantida a última cotação válida.");
+      else status(positions.length ? "Cotações atualizadas — " + n + " de " + positions.length + " ativos." : "Nenhuma posição para atualizar.");
+    });
   }
   function simulateDrop() {
     var out = $("#rp-scenario-result"); if (!out) return;
-    var pct = num($("#rp-scenario").value), q = quotes();
+    var pct = num($("#rp-scenario").value, "percent"), q = quotes();
     if (!Number.isFinite(pct)) { out.textContent = "Informe uma variação válida."; return; }
+    if (pct < -100) { out.textContent = "A variação deve ser maior ou igual a -100%."; return; }
     if (!positions.length) { out.textContent = "Adicione ao menos uma posição para simular."; return; }
-    var missing = positions.filter(function (p) { return !q[p.symbol] || !(q[p.symbol].price > 0); });
+    var missing = positions.filter(function (p) { return !quoteOf(p, q) || !(quoteOf(p, q).price > 0); });
     if (missing.length) { out.textContent = "Cotação indisponível para: " + missing.map(function (p) { return p.symbol; }).join(", ") + "."; return; }
-    var changes = {}, inputPositions = positions.map(function (p) { changes[p.symbol] = pct; return { symbol: p.symbol, side: p.side, quantity: p.quantity, averagePrice: p.averagePrice, currentPrice: q[p.symbol].price }; });
+    var changes = {}, inputPositions = positions.map(function (p) { changes[assetKey(p)] = pct; return { market: market(p.market), symbol: p.symbol, side: p.side, quantity: p.quantity, averagePrice: p.averagePrice, currentPrice: quoteOf(p, q).price }; });
     var simulated = host.RiskPortfolioEngine.simulate({ referenceBalance: balance, referencePrices: referencePrices, positions: inputPositions, equityBasis: "deposited" }, changes);
     if (!simulated.success) { out.textContent = simulated.message || "Não foi possível simular."; return; }
     if (!hasBalance()) {
@@ -319,10 +481,15 @@
     out.className = simulated.additionalPnl < 0 ? "rp-negative" : simulated.additionalPnl > 0 ? "rp-positive" : "";
   }
   function bind() {
-    if (bound || !document.getElementById("rp-painel") || !host.RiskPortfolioAdapter || !host.RiskPortfolioEngine || !host.PanelSync) return false; bound = true;
+    /* PanelSync é opcional: sem Firebase/auth o painel continua local. */
+    if (bound || !document.getElementById("rp-painel") || !host.RiskPortfolioAdapter || !host.RiskPortfolioEngine) return false; bound = true;
     var boot = host.EstudeAuth && host.EstudeAuth.getUser ? host.EstudeAuth.getUser() : null;
     uid = boot && boot.id ? boot.id : null;
-    if (!uid || !restore(uid)) seedDemo();
+    sessionGeneration = currentSessionGeneration();
+    if (!uid || !restore(uid)) {
+      seedDemo();
+      if (restoreIssue) status("Carteira salva incompatível com este painel. Nada foi sobrescrito; exibindo dados de exemplo.");
+    }
     fillInputs(); host.RiskPortfolioAdapter.attach(); host.RiskPortfolioAdapter.onResult(render);
     $("#rp-add").addEventListener("click", add);
     var demoClear = $("#rp-demo-clear"); if (demoClear) demoClear.addEventListener("click", clearDemo);
@@ -332,16 +499,21 @@
     var refresh = $("#rp-refresh"); if (refresh) refresh.addEventListener("click", refreshQuotes);
     $("#rp-reference").addEventListener("click", applyDeposit); $("#rp-balance").addEventListener("change", applyDeposit);
     var simulate = $("#rp-simulate"); if (simulate) simulate.addEventListener("click", simulateDrop);
-    $("#rp-positions").addEventListener("click", function (e) { var btn = e.target.closest("[data-delete]"); var i = btn ? Number(btn.dataset.delete) : NaN; if (Number.isInteger(i) && positions[i]) { delete referencePrices[positions[i].symbol]; positions.splice(i, 1); rowsSignature = null; save(); configure(); } });
+    $("#rp-positions").addEventListener("click", function (e) { var btn = e.target.closest("[data-delete]"); var i = btn ? Number(btn.dataset.delete) : NaN; if (Number.isInteger(i) && positions[i]) { delete referencePrices[refKey(positions[i])]; positions.splice(i, 1); rowsSignature = null; save(); configure(); } });
     $("#rp-positions").addEventListener("change", function (e) {
-      var row = e.target.closest(".rp-row"), i = row && Number(row.dataset.index), field = e.target.dataset.field, v = field === "side" ? e.target.value : num(e.target.value);
-      if (!Number.isInteger(i) || !field || (field !== "side" && !(v > 0))) return status("Quantidade e preço médio devem ser positivos.");
+      var row = e.target.closest(".rp-row"), i = row && Number(row.dataset.index), field = e.target.dataset.field;
+      var v = field === "side" ? e.target.value : num(e.target.value, field === "quantity" ? "quantity" : "money");
+      if (!Number.isInteger(i) || !field || (field !== "side" && (!Number.isFinite(v) || v <= 0))) return status(field === "quantity" ? "Quantidade inválida (até 8 casas decimais)." : "Quantidade e preço médio devem ser positivos.");
       positions[i][field] = v;
-      if (field === "averagePrice") referencePrices[positions[i].symbol] = positions[i].averagePrice;
+      if (field === "averagePrice") referencePrices[refKey(positions[i])] = positions[i].averagePrice;
       ensureRefs(); save(); configure();
     });
     host.addEventListener("estudebitcoin:auth-change", function (ev) {
       var u = ev.detail && ev.detail.user;
+      sessionGeneration = ev.detail && Number.isInteger(ev.detail.sessionGeneration)
+        ? ev.detail.sessionGeneration : currentSessionGeneration();
+      lastPullRequestId = 0;
+      lastMutationAt = null;
       if (!u) {
         var wasLogged = !!uid; uid = null;
         if (wasLogged) { reset(); seedDemo(); fillInputs(); rowsSignature = null; configure(); }
@@ -355,9 +527,25 @@
       fillInputs(); rowsSignature = null; configure(); syncDemoNotice();
       status("Dados de exemplo — edite para salvar na sua conta.");
     });
-    host.addEventListener("estudebitcoin:panel-pull", function (ev) { var d = ev.detail; if (uid && d && d.panel === PANEL && apply(d.params)) { fillInputs(); rowsSignature = null; configure(); status("Sincronizado."); } });
-    host.addEventListener("estudebitcoin:panel-push-start", function (ev) { if (ev.detail && ev.detail.panel === PANEL) status("Sincronizando..."); }); host.addEventListener("estudebitcoin:panel-push-success", function (ev) { if (ev.detail && ev.detail.panel === PANEL) status("Sincronizado."); }); host.addEventListener("estudebitcoin:panel-push-error", function (ev) { if (ev.detail && ev.detail.panel === PANEL) status("Erro de sincronização."); });
+    host.addEventListener("estudebitcoin:panel-pull", function (ev) {
+      var d = ev.detail, pullAt = d && typeof d.updatedAt === "string" ? d.updatedAt : null;
+      /* Eventos antigos, de outra conta, de sessão encerrada ou fora de ordem
+         são deliberadamente ignorados. Sem UID/token não há compatibilidade
+         insegura para este painel: o estado não pode atravessar sessões. */
+      if (!uid || !d || d.panel !== PANEL || d.uid !== uid ||
+        d.sessionGeneration !== sessionGeneration || !Number.isInteger(d.requestId) ||
+        d.requestId <= lastPullRequestId || !pullAt || (lastMutationAt && pullAt <= lastMutationAt)) return;
+      if (apply(d.params)) {
+        lastPullRequestId = d.requestId;
+        lastMutationAt = pullAt;
+        fillInputs(); rowsSignature = null; configure(); status("Sincronizado.");
+      }
+    });
+    function currentPanelEvent(d) { return !!(d && d.panel === PANEL && d.uid === uid && d.sessionGeneration === sessionGeneration); }
+    host.addEventListener("estudebitcoin:panel-push-start", function (ev) { if (currentPanelEvent(ev.detail)) status("Sincronizando..."); });
+    host.addEventListener("estudebitcoin:panel-push-success", function (ev) { if (currentPanelEvent(ev.detail)) status("Sincronizado."); });
+    host.addEventListener("estudebitcoin:panel-push-error", function (ev) { if (currentPanelEvent(ev.detail)) status("Erro de sincronização."); });
     setMarket(activeMarket); configure(); fetchStockQuotes(false); setInterval(function () { fetchStockQuotes(false); }, 30000); syncDemoNotice(); return true;
   }
-  return { bind: bind, getState: payload, applyState: apply };
+  return { bind: bind, getState: payload, applyState: apply, _test: { parsePtNumber: parsePtNumber, num: num, assetKey: assetKey, refKey: refKey, quoteOf: quoteOf } };
 });

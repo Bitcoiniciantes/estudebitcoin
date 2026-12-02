@@ -217,12 +217,12 @@ test('P0 controlado: 5 ativos mistos, invariantes, depósito/cotação, persist�
     const back = await read(page);
     assert.ok(approx(back.n.equity, beforeEq + 2000), 'volta ao estado');
 
-    // Equity <= 0 => LIMITE TEÓRICO ATINGIDO
+    // Equity <= 0 => POSSÍVEL LIQUIDAÇÃO (limite teórico, não liquidação oficial)
     await setState(page, { schemaVersion: 2, equityBasis: 'deposited', model: 'quantfury-account-balance-simulation', referenceBalance: 828, referenceTimestamp: 't', referencePrices: { BTC: 6012 }, settings: {}, positions: [{ id: 'rp-BTC', symbol: 'BTC', side: 'LONG', quantity: 1, averagePrice: 6012, invested: 6012 }] });
     await setQuotes(page, { BTC: 5184 });
     const lim = await read(page);
     assert.ok(approx(lim.n.equity, 0), 'equity 0: ' + lim.equity);
-    assert.equal(lim.risk, 'LIMITE TEÓRICO ATINGIDO', 'limite teórico atingido');
+    assert.equal(lim.risk, 'POSSÍVEL LIQUIDAÇÃO', 'patrimônio não positivo: possível liquidação');
 
     assert.deepEqual(errors, [], 'sem erros JS: ' + errors.join(';'));
   } finally { await browser.close(); }

@@ -190,7 +190,7 @@ test('Demo com US$ 3.000,00; saldo vazio sem falso CRÍTICO; saldo zero explíci
     assert.equal((await text(page, 'rp-loss')).trim(), 'Indisponível');
     assert.equal((await text(page, 'rp-risk')).trim(), 'Depósito não informado');
     assert.notEqual((await text(page, 'rp-risk')).trim(), 'CRÍTICO');
-    assert.notEqual((await text(page, 'rp-risk')).trim(), 'LIMITE TEÓRICO ATINGIDO');
+    assert.notEqual((await text(page, 'rp-risk')).trim(), 'POSSÍVEL LIQUIDAÇÃO');
     for (const id of ['rp-invested', 'rp-market', 'rp-pnl', 'rp-table-pnl']) {
       assert.notEqual((await text(page, id)).trim(), '—', id + ' segue calculado sem depósito');
     }
@@ -200,7 +200,7 @@ test('Demo com US$ 3.000,00; saldo vazio sem falso CRÍTICO; saldo zero explíci
     const pnlText = (await text(page, 'rp-pnl')).trim();
     const equityAfterZero = (await text(page, 'rp-equity')).trim();
     assert.equal(equityAfterZero, pnlText, 'depósito zero => patrimônio igual ao PnL acumulado');
-    assert.equal((await text(page, 'rp-risk')).trim(), 'LIMITE TEÓRICO ATINGIDO', 'patrimônio não positivo: limite teórico atingido');
+    assert.equal((await text(page, 'rp-risk')).trim(), 'POSSÍVEL LIQUIDAÇÃO', 'patrimônio não positivo: possível liquidação');
 
     // Depósito positivo: patrimônio = depositado + PnL acumulado.
     await change(page, 'rp-balance', '1.000,00');

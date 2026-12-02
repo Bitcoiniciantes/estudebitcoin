@@ -655,6 +655,30 @@ function fillLastCandle(result, nowMs, symbol) {
   };
 }
 
+function yahooMarketState(meta, nowSeconds) {
+  const raw = String(meta && meta.marketState || "").toUpperCase();
+  if (raw === "REGULAR") return "REGULAR";
+  if (raw === "PRE" || raw === "PREPRE") return "PRE";
+  if (raw === "POST" || raw === "POSTPOST") return "POST";
+  if (raw === "CLOSED") return "CLOSED";
+  const period = meta && meta.currentTradingPeriod;
+  if (period && Number.isFinite(nowSeconds)) {
+    for (const name of ["pre", "regular", "post"]) {
+      const item = period[name];
+      if (item && Number.isFinite(item.start) && Number.isFinite(item.end) && nowSeconds >= item.start && nowSeconds < item.end) {
+        return name === "regular" ? "REGULAR" : name.toUpperCase();
+      }
+    }
+  }
+  return "UNKNOWN";
+}
+
+function yahooMarketTimestamp(meta, state) {
+  const field = state === "PRE" ? "preMarketTime" : state === "POST" ? "postMarketTime" : "regularMarketTime";
+  const seconds = Number(meta && meta[field]);
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : null;
+}
+
 function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
   const result = raw && Array.isArray(raw.chart?.result) ? raw.chart.result[0] : null;
   if (!result) return null;
@@ -694,6 +718,7 @@ function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
   if (base.time >= last.time) base = points[Math.max(0, points.length - 2)] || base;
   const changePct = base.close ? ((last.close - base.close) / base.close) * 100 : 0;
   const meta = result.meta || {};
+  const marketState = yahooMarketState(meta, Math.floor(nowMs / 1000));
   const quote = {
     symbol: meta.symbol || symbol,
     name: meta.shortName || meta.longName || symbol,
@@ -704,6 +729,10 @@ function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
     closes: downsample(points.map((point) => point.close), 40),
     baseClose: Number.isFinite(base?.close) && base.close > 0 ? base.close : null,
     baseTime: Number.isFinite(base?.time) ? base.time : null,
+    // Tempo da fonte de mercado, nunca o relógio do Worker. `updatedAt`
+    // continua a indicar somente quando esta resposta foi obtida.
+    marketTimestamp: yahooMarketTimestamp(meta, marketState),
+    marketState,
   };
   if (rsiCloses) quote.rsi = rsiWilder(rsiCloses, cfg.rsi);
   if (shortHistory) quote.shortHistory = true;
@@ -1047,7 +1076,9 @@ function rlClientIp(request) {
   }
 }
 
+// Mantém a linha de exportação histórica para consumidores/testes legados.
 export { rlKeyFor, rlTtlSeconds, FUND_RL_LIMIT, computeQuote, exchangeDateKey, rsiWilder, QUOTE_WINDOWS };
+export { yahooMarketState, yahooMarketTimestamp };
 export { computePreMarketEstimates, isYahooPreMarket, preMarketCurrentAgeLimit, yahooDelayMinutes };
 function pickNum(...vals) {
   for (const v of vals) {

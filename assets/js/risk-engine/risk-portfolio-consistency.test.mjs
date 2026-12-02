@@ -83,18 +83,18 @@ describe("P0 engine — capital depositado + P/L acumulado = patrimônio", () =>
     assert.ok(r.leverage > 30);
   });
 
-  it("equity <= 0 => LIMITE TEÓRICO ATINGIDO, sem divisões inválidas", () => {
+  it("equity <= 0 => POSSÍVEL LIQUIDAÇÃO, sem divisões inválidas", () => {
     const zero = Engine.calculate({ referenceBalance: 828, equityBasis: "deposited", referencePrices: {}, positions: [
       { symbol: "BTC", side: "LONG", quantity: 1, averagePrice: 6012, currentPrice: 5184 }
     ]});
     ne(zero.equity, 0); assert.equal(zero.leverage, null); ne(zero.additionalLossSupported, 0);
-    assert.equal(zero.riskState, "LIMITE TEÓRICO ATINGIDO"); assert.ok(Number.isFinite(zero.pnlTotal));
+    assert.equal(zero.riskState, "POSSÍVEL LIQUIDAÇÃO"); assert.ok(Number.isFinite(zero.pnlTotal));
 
     const neg = Engine.calculate({ referenceBalance: 100, equityBasis: "deposited", referencePrices: {}, positions: [
       { symbol: "BTC", side: "LONG", quantity: 1, averagePrice: 6012, currentPrice: 5184 }
     ]});
     ne(neg.equity, -728); assert.equal(neg.leverage, null); ne(neg.additionalLossSupported, 0);
-    assert.equal(neg.riskState, "LIMITE TEÓRICO ATINGIDO"); assert.equal(neg.uniformDropToZero, null);
+    assert.equal(neg.riskState, "POSSÍVEL LIQUIDAÇÃO"); assert.equal(neg.uniformDropToZero, null);
   });
 
   it("LONG/SHORT: cálculos preservados (5 ativos mistos, 2 contas idênticas)", () => {

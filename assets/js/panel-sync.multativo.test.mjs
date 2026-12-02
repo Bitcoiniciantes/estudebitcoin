@@ -34,11 +34,12 @@ const pushCalls = [];
 const updateCalls = [];
 const removeCalls = [];
 let forceSetFailure = false; // injeção de falha p/ teste de erro no push
+const deferredReads = new Map();
 function fakeRef(p) {
   const snap = () => ({ val: () => (p in cloud ? JSON.parse(JSON.stringify(cloud[p])) : null) });
   return {
     _path: p,
-    once: () => Promise.resolve(snap()),
+    once: () => deferredReads.has(p) ? deferredReads.get(p).then(snap) : Promise.resolve(snap()),
     set: (v) => {
       if (forceSetFailure) {
         forceSetFailure = false;
@@ -278,6 +279,43 @@ describe("cloud por ativo (Bug 1 — comportamental)", () => {
   });
 });
 
+describe("isolamento de sessão do PanelSync", () => {
+  it("descarta pull atrasado após A → B e B → A", async () => {
+    fakeUser.uid = "uid-A";
+    await EstudeAuth.signInGoogle();
+    const delayedPath = "users/uid-A/panels/risk/BTC";
+    cloud[delayedPath] = { params: riskParams("BTC", 9911), updatedAt: "2026-12-10T00:00:00.000Z" };
+    let release;
+    deferredReads.set(delayedPath, new Promise((resolve) => { release = resolve; }));
+    const n0 = dispatched.length;
+    const pending = PanelSync.pullPanels();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    fakeUser.uid = "uid-B";
+    await EstudeAuth.signInGoogle();
+    release();
+    await pending;
+    assert.equal(dispatched.slice(n0).some((e) => e.type === "estudebitcoin:panel-pull" && e.detail && e.detail.uid === "uid-A"), false);
+
+    fakeUser.uid = "uid-A";
+    await EstudeAuth.signInGoogle();
+    assert.equal(EstudeAuth.getUser().id, "uid-A");
+    deferredReads.delete(delayedPath);
+  });
+
+  it("cada pull emitido carrega uid, geração e sequência monotônica", async () => {
+    const n0 = dispatched.length;
+    await PanelSync.pullPanels();
+    const pulls = dispatched.slice(n0).filter((e) => e.type === "estudebitcoin:panel-pull" && e.detail && e.detail.panel === "risk");
+    for (let i = 0; i < pulls.length; i += 1) {
+      assert.equal(pulls[i].detail.uid, "uid-A");
+      assert.ok(Number.isInteger(pulls[i].detail.sessionGeneration));
+      assert.ok(Number.isInteger(pulls[i].detail.requestId));
+      if (i) assert.ok(pulls[i].detail.requestId > pulls[i - 1].detail.requestId);
+    }
+  });
+});
+
 describe("migração RTDB (Bug 3 — comportamental)", () => {
   it("legado vira risk/{asset} e só os campos params/updatedAt são nulificados", async () => {
     const base = "users/uid-A/panels/risk";
@@ -334,8 +372,10 @@ describe("eventos de push (feedback de nuvem)", () => {
     assert.equal(ok, true);
     const evs = pushEventsSince(n0, "RENDER");
     assert.deepEqual(evtsToKinds(evs), ["start", "success"]);
-    assert.deepEqual(evs[0].detail, { panel: "risk", asset: "RENDER" });
-    assert.deepEqual(evs[1].detail, { panel: "risk", asset: "RENDER" });
+    assert.equal(evs[0].detail.panel, "risk"); assert.equal(evs[0].detail.asset, "RENDER");
+    assert.equal(evs[0].detail.uid, "uid-A"); assert.ok(Number.isInteger(evs[0].detail.sessionGeneration));
+    assert.equal(evs[1].detail.panel, "risk"); assert.equal(evs[1].detail.asset, "RENDER");
+    assert.equal(evs[1].detail.uid, "uid-A"); assert.equal(evs[1].detail.sessionGeneration, evs[0].detail.sessionGeneration);
   });
 
   it("pushPanel com set() rejeitado emite start → error e propaga o erro", async () => {
@@ -346,7 +386,8 @@ describe("eventos de push (feedback de nuvem)", () => {
     await assert.rejects(PanelSync.pushPanel("risk", "PAXG"), /RTDB indisponível/);
     const evs = pushEventsSince(n0, "PAXG");
     assert.deepEqual(evtsToKinds(evs), ["start", "error"]);
-    assert.deepEqual(evs[1].detail, { panel: "risk", asset: "PAXG" });
+    assert.equal(evs[1].detail.panel, "risk"); assert.equal(evs[1].detail.asset, "PAXG");
+    assert.equal(evs[1].detail.uid, "uid-A"); assert.ok(Number.isInteger(evs[1].detail.sessionGeneration));
     assert.ok(!(rpath("PAXG") in cloud), "nada foi gravado");
   });
 });

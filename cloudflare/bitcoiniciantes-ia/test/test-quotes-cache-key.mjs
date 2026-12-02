@@ -58,7 +58,7 @@ test('canonical key reuses equivalent sets while each response keeps requested o
   assert.equal(typeof reversed.updatedAt, 'string');
   assert.ok(Array.isArray(reversed.quotes));
   assert.deepEqual(Object.keys(reversed.quotes[0]).sort(), [
-    'baseClose', 'baseTime', 'changePct', 'closes', 'currency', 'name', 'price', 'symbol', 'volume',
+    'baseClose', 'baseTime', 'changePct', 'closes', 'currency', 'marketState', 'marketTimestamp', 'name', 'price', 'symbol', 'volume',
   ]);
   assert.equal(typeof reversed.quotes[0].price, 'number');
   assert.ok(Array.isArray(reversed.quotes[0].closes));
@@ -114,7 +114,7 @@ test('repeated symbol preserves separate Yahoo values and the legacy JSON shape'
   assert.equal(first.window, '24h');
   assert.equal(typeof first.updatedAt, 'string');
   assert.deepEqual(Object.keys(first.quotes[0]), [
-    'symbol', 'name', 'price', 'changePct', 'volume', 'currency', 'closes', 'baseClose', 'baseTime',
+    'symbol', 'name', 'price', 'changePct', 'volume', 'currency', 'closes', 'baseClose', 'baseTime', 'marketTimestamp', 'marketState',
   ]);
   assert.deepEqual(Object.keys(first.quotes[1]), Object.keys(first.quotes[0]));
   assert.equal(typeof first.quotes[0].changePct, 'number');

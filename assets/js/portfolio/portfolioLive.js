@@ -95,7 +95,7 @@
     return base + 'USDT';
   }
 
-  function dispatch(symbol, price, changePct, source, changeWindow) {
+  function dispatch(symbol, price, changePct, source, changeWindow, market) {
     var p = Number(price);
     if (!symbol || !Number.isFinite(p) || p <= 0) return false;
     var ch = Number(changePct);
@@ -108,7 +108,9 @@
         symbol: String(symbol).trim().toUpperCase(), // TICKER PURO
         price: p,
         changePct: Number.isFinite(ch) ? ch : null, // NUNCA change24h
-        source: source === 'websocket' ? 'websocket' : 'snapshot'
+        source: source === 'websocket' ? 'websocket' : 'snapshot',
+        // Identidade market:symbol: ações nunca ocupam a chave CRIPTO.
+        market: String(market || '').toUpperCase() === 'STOCKS' ? 'STOCKS' : 'CRYPTO'
       };
       // Marca explícita da janela do changePct. Só refreshStocks marca
       // ('24h', Worker com window=24h). Eventos do ticker-widget e o WS
@@ -168,7 +170,7 @@
           var price = num(hit.price);
           if (price === null || price <= 0) continue;
           var day = num(hit.changePct != null ? hit.changePct : hit.dailyVariation);
-          if (dispatch(want, price, day === null ? null : day, 'snapshot', '24h')) n++;
+          if (dispatch(want, price, day === null ? null : day, 'snapshot', '24h', 'STOCKS')) n++;
         }
         return n;
       }).catch(function () { return 0; });
@@ -191,7 +193,7 @@
           var price = num(j && j.lastPrice);
           if (price === null || price <= 0) return false;
           var day = num(j && j.priceChangePercent);
-          return dispatch(t, price, day === null ? null : day, 'snapshot');
+          return dispatch(t, price, day === null ? null : day, 'snapshot', null, 'CRYPTO');
         })
         .catch(function () { return false; });
     });
@@ -240,7 +242,7 @@
       if (t2 && d && typeof d.c !== 'undefined') {
         var p = parseFloat(d.c);
         var ch = parseFloat(d.P);
-        dispatchedOk = dispatch(t2, p, Number.isFinite(ch) ? ch : null, 'websocket');
+        dispatchedOk = dispatch(t2, p, Number.isFinite(ch) ? ch : null, 'websocket', null, 'CRYPTO');
       }
     } catch (e) {}
     if (dispatchedOk) wsFails = 0; // reset do backoff após sucesso

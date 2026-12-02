@@ -503,7 +503,7 @@
             // CORREÇÃO: Normalizar símbolo antes de verificar autoridade
             var normalizedSymbol = window.BI && window.BI.normalizeSymbol ? window.BI.normalizeSymbol(symbol) : symbol;
             var hasUserLevels = window.AlertEngine.hasUserDefinedLevels(normalizedSymbol);
-            
+
             if (hasUserLevels) {
               var userLevels = window.AlertEngine.getLevels(normalizedSymbol);
               console.log('[SR-TRACE] TICKER SKIPPED', {
@@ -842,7 +842,8 @@
       if (!q || typeof q.price !== "number" || !Number.isFinite(q.price) || q.price <= 0) continue;
       try {
         window.dispatchEvent(new CustomEvent("estudebitcoin:ticker-price", {
-          detail: { symbol: q.symbol, price: q.price, changePct: q.changePct, source: "snapshot" }
+          detail: { symbol: q.symbol, price: q.price, changePct: q.changePct, source: "snapshot",
+            market: isCrypto(q.symbol) ? "CRYPTO" : "STOCKS" }
         }));
       } catch (broadcastError) { /* broadcast opcional, nunca quebra o ticker */ }
     }
@@ -908,13 +909,13 @@
     // é proibido criar segundo WebSocket/polling/fetch só para o Risk Engine.
     // Mesmo padrão de CustomEvent já usado neste arquivo (load-asset).
     try {
-      window.dispatchEvent(new CustomEvent("estudebitcoin:ticker-price", { detail: { symbol: symbol, price: price, changePct: changePct, source: "websocket" } }));
+      window.dispatchEvent(new CustomEvent("estudebitcoin:ticker-price", { detail: { symbol: symbol, price: price, changePct: changePct, source: "websocket", market: isCrypto(symbol) ? "CRYPTO" : "STOCKS" } }));
     } catch (broadcastError) { /* broadcast opcional, nunca quebra o ticker */ }
     if (typeof volume === "number" && Number.isFinite(volume)) {
       liveVolume[symbol] = volume;
       if (quoteData[symbol]) quoteData[symbol].volume = volume;
     }
-    
+
     // ==================== INSTRUMENTAÇÃO P0 ====================
     if (symbol === 'BTC') {
       var tickerEntry = {
@@ -931,7 +932,7 @@
       if (window.__AUDIT_PUSH__) window.__AUDIT_PUSH__(tickerEntry);
     }
     // ==================== FIM INSTRUMENTAÇÃO ====================
-    
+
     // Fase C: alimentar motor de alertas S/R Dinâmico (apenas criptos)
     // CORREÇÃO: AlertEngine deve funcionar INDEPENDENTE de Push
     if (isCrypto(symbol) && window.AlertEngine) {

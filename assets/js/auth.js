@@ -15,7 +15,8 @@
 
    Eventos (window):
    - 'estudebitcoin:auth-change'  detail: { user } (null no logout)
-   - 'estudebitcoin:panel-pull'   detail: { panel, params, updatedAt }
+   - 'estudebitcoin:panel-pull'   detail: { panel, params, updatedAt, uid,
+                                             sessionGeneration, requestId }
 
    Expõe: window.EstudeAuth e window.PanelSync
    ===================================================================== */
@@ -116,6 +117,21 @@
   var fbLoading = null;     // promise do carregamento dos SDKs
   var currentUser = null;   // { id, email, name, verified, provider }
   var authListeners = [];
+  // Identidade monotônica da sessão. Toda operação assíncrona captura este
+  // contexto; uma resposta de A nunca pode ser aplicada depois de A→B.
+  var sessionGeneration = 0;
+  var panelRequestSequence = 0;
+
+  function activeSessionContext() {
+    return currentUser && currentUser.id
+      ? { uid: currentUser.id, sessionGeneration: sessionGeneration }
+      : null;
+  }
+
+  function isActiveSession(context) {
+    return !!(context && currentUser && currentUser.id === context.uid &&
+      sessionGeneration === context.sessionGeneration);
+  }
 
   function emit(name, detail) {
     try {
@@ -133,7 +149,7 @@
     for (var i = 0; i < authListeners.length; i++) {
       try { authListeners[i](currentUser); } catch (e) { /* ouvinte isolado */ }
     }
-    emit('estudebitcoin:auth-change', { user: currentUser });
+    emit('estudebitcoin:auth-change', { user: currentUser, sessionGeneration: sessionGeneration });
     refreshHeaderLater();
   }
 
@@ -197,6 +213,7 @@
     var next = normUser(fu);
     var changed = (!!next !== !!currentUser) ||
       (next && currentUser && next.id !== currentUser.id);
+    if (changed) sessionGeneration += 1;
     currentUser = next;
     if (changed && next) {
       PanelSync.syncOnLogin().catch(function () { /* sync opcional */ });
@@ -472,6 +489,7 @@
       // 3. Limpar eb_panel_sim do LS para isolar a sessão seguinte.
       //    eb_panel_risk_* são preservados (multi-ativo; owner protege downstream).
       try { global.localStorage.removeItem(lsKey('sim')); } catch (e) {}
+      sessionGeneration += 1;
       currentUser = null;
       notifyAuth();
     };
@@ -559,33 +577,40 @@
     var a = resolveRiskAsset(panel, asset);
     var timerKey = panel + (a ? ':' + a : '');
     var scheduledUid = currentUser.id; // capturado agora — o callback nunca relê currentUser
+    var scheduledGeneration = sessionGeneration;
     if (pushTimers[timerKey]) global.clearTimeout(pushTimers[timerKey]);
     pushTimers[timerKey] = global.setTimeout(function () {
       pushTimers[timerKey] = null;
-      pushPanel(panel, a, scheduledUid).catch(function () { /* retry no próximo save/login */ });
+      pushPanel(panel, a, scheduledUid, scheduledGeneration).catch(function () { /* retry no próximo save/login */ });
     }, PUSH_DEBOUNCE_MS);
   }
 
   /* uid: UID explícito do destinatário do push. Obrigatório — a função nunca
    * lê currentUser.id como destino, eliminando o risco de timer residual
    * redirecionar dados de A para a nuvem de B após troca de sessão. */
-  function pushPanel(panel, asset, uid) {
+  function pushPanel(panel, asset, uid, generation) {
+    // API pública mantém o atalho histórico sem UID; timers internos sempre
+    // passam o contexto capturado. A resolução ocorre somente na entrada.
+    uid = uid || (currentUser && currentUser.id);
     if (!uid) return Promise.resolve(false);
+    var context = { uid: uid, sessionGeneration: generation == null ? sessionGeneration : generation };
+    if (!isActiveSession(context)) return Promise.resolve(false);
     var a = resolveRiskAsset(panel, asset);
     var local = loadLocal(panel, a);
     if (!local || !local.params) return Promise.resolve(false);
     if (!fbApp) return Promise.resolve(false);
     // Guarda adicional: se a sessão mudou para outro uid, aborta.
-    if (currentUser && currentUser.id !== uid) return Promise.resolve(false);
-    emit('estudebitcoin:panel-push-start', { panel: panel, asset: a });
+    if (!isActiveSession(context)) return Promise.resolve(false);
+    emit('estudebitcoin:panel-push-start', { panel: panel, asset: a, uid: uid, sessionGeneration: context.sessionGeneration });
     return panelRef(uid, panel, a).set({
       params: local.params,
       updatedAt: local.updatedAt || new Date().toISOString()
     }).then(function () {
-      emit('estudebitcoin:panel-push-success', { panel: panel, asset: a });
+      if (!isActiveSession(context)) return false;
+      emit('estudebitcoin:panel-push-success', { panel: panel, asset: a, uid: uid, sessionGeneration: context.sessionGeneration });
       return true;
     }, function (err) {
-      emit('estudebitcoin:panel-push-error', { panel: panel, asset: a });
+      if (isActiveSession(context)) emit('estudebitcoin:panel-push-error', { panel: panel, asset: a, uid: uid, sessionGeneration: context.sessionGeneration });
       throw err;
     });
   }
@@ -593,12 +618,13 @@
   /* Pull de UM asset do painel risk. ref+key são computados em escopo local
    * ANTES do .then() — o callback assíncrono NUNCA lê currentAssetId, que
    * pode ter mudado enquanto a resposta trafegava (race do Bug 1). */
-  function pullOneRiskAsset(uid, assetId) {
+  function pullOneRiskAsset(uid, assetId, context) {
     var a = canonAssetId(assetId);
     if (!a) return Promise.resolve(null);
     var ref = panelRef(uid, 'risk', a);
     var key = lsKey('risk', a);
     return ref.once('value').then(function (snap) {
+      if (!isActiveSession(context)) return null;
       var row = snap.val();
       if (!row || !row.params) return null;
       var local = loadLocal('risk', a);
@@ -609,7 +635,9 @@
           }));
         } catch (e) { /* segue emitindo para a UI */ }
         emit('estudebitcoin:panel-pull', {
-          panel: 'risk', asset: a, params: row.params, updatedAt: row.updatedAt
+          panel: 'risk', asset: a, params: row.params, updatedAt: row.updatedAt,
+          uid: context.uid, sessionGeneration: context.sessionGeneration,
+          requestId: ++panelRequestSequence
         });
         return 'risk:' + a;
       }
@@ -617,16 +645,18 @@
     }, function () { return null; });
   }
 
-  function pullPanels() {
-    if (!fbApp || !currentUser) return Promise.resolve({});
-    var uid = currentUser.id;
+  function pullPanels(context) {
+    context = context || activeSessionContext();
+    if (!fbApp || !isActiveSession(context)) return Promise.resolve({});
+    var uid = context.uid;
     var jobs = PANELS.map(function (panel) {
       if (panel === 'risk') {
         return Promise.all(getRiskAssets().map(function (a) {
-          return pullOneRiskAsset(uid, a);
+          return pullOneRiskAsset(uid, a, context);
         }));
       }
       return panelRef(uid, panel).once('value').then(function (snap) {
+        if (!isActiveSession(context)) return null;
         var row = snap.val();
         if (!row || !row.params) return null;
         var local = loadLocal(panel);
@@ -637,7 +667,9 @@
             }));
           } catch (e) { /* segue emitindo para a UI */ }
           emit('estudebitcoin:panel-pull', {
-            panel: panel, params: row.params, updatedAt: row.updatedAt
+            panel: panel, params: row.params, updatedAt: row.updatedAt,
+            uid: context.uid, sessionGeneration: context.sessionGeneration,
+            requestId: ++panelRequestSequence
           });
           return panel;
         }
@@ -683,11 +715,14 @@
   }
 
   function syncOnLogin() {
-    if (!fbApp || !currentUser) return Promise.resolve([]);
-    var uid = currentUser.id;
+    var context = activeSessionContext();
+    if (!fbApp || !isActiveSession(context)) return Promise.resolve([]);
+    var uid = context.uid;
     return migrateLegacyCloudRisk(uid).then(function () {
-      return pullPanels();
+      if (!isActiveSession(context)) return {};
+      return pullPanels(context);
     }).then(function () {
+      if (!isActiveSession(context)) return [];
       var jobs = [];
       PANELS.forEach(function (panel) {
         if (panel === 'risk') {
@@ -1087,6 +1122,7 @@
   var EstudeAuth = {
     isConfigured: isConfigured,
     getUser: function () { return currentUser; },
+    getSessionGeneration: function () { return sessionGeneration; },
     getDatabase: function () {
       return ensureFirebase().then(function (fb) {
         return fb ? fb.database() : null;
