@@ -128,11 +128,18 @@
   var CRYPTO_RSI_TTL_MS = 60 * 60 * 1000;
   var CRYPTO_RSI_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
   var CRYPTO_RSI_LIMIT = 200;
-  var CRYPTO_RSI_MIN_CANDLES = 15;
+  // Wilder precisa de period + 1 fechamentos. A vela da semana em curso entra
+  // como último fechamento PROVISÓRIO (cotação ao vivo), então a série em
+  // memória guarda apenas as fechadas: 14 fechadas + 1 viva = 15.
+  var CRYPTO_RSI_PERIOD = 14;
+  var CRYPTO_RSI_MIN_CANDLES = CRYPTO_RSI_PERIOD + 1;
+  var CRYPTO_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  var CRYPTO_WEEK_OFFSET_MS = 4 * 24 * 60 * 60 * 1000; // 1970-01-01 (quinta) → segunda 00:00 UTC
   var cryptoRsiMemo = {};
   var cryptoRsiSync = { pending: null, failedAt: 0 };
   CRYPTO.forEach(function (entry) {
-    cryptoRsiMemo[entry[0]] = { value: null, fetchedAt: 0, pending: null, failedAt: 0, failureCount: 0 };
+    // `closes` guarda SÓ velas fechadas; o preço vivo nunca é gravado nele.
+    cryptoRsiMemo[entry[0]] = { closes: null, weekStart: 0, fetchedAt: 0, serverAnchor: 0, pending: null, failedAt: 0, failureCount: 0 };
   });
   var RSI_LOW_PULSE_THRESHOLDS = { b3: 29, stocks: 31 };
   var RSI_LOW_PULSE_LIMIT = 20;
@@ -423,11 +430,12 @@
     var grahamBtn = !isCrypto(quote.symbol) && activeTab !== "b3"
       ? '<button class="tq-graham" data-graham="' + esc(symbolKey(quote.symbol)) + '" aria-label="Ver preço justo de ' + esc(symbolKey(quote.symbol)) + '" title="Preço justo (Graham)">&#9878;</button>'
       : '';
-    // Selo de RSI: cada segmento consulta apenas seu próprio memo.
+    // Selo de RSI: cada segmento consulta apenas seu próprio memo. Em CRIPTO o
+    // valor é recalculado com a cotação viva (vela semanal em formação).
     var quoteSymbol = String(quote.symbol || "").toUpperCase();
-    var activeRsi = activeTab === "crypto" ? cryptoRsiFresh(quoteSymbol, Date.now()) :
+    var activeRsi = activeTab === "crypto" ? cryptoRsiLive(quoteSymbol, price, Date.now()) :
       (activeTab === "b3" ? (rsiMemo.b3.bySymbol || {})[quoteSymbol] : (activeTab === "stocks" ? (rsiMemo.stocks.bySymbol || {})[quoteSymbol] : null));
-    var rsiContext = activeTab === "crypto" && quoteSymbol === "USDT-BRL" ? "USDT/BRL" : "";
+    var rsiContext = activeTab === "crypto" ? cryptoRsiContext(quoteSymbol) : "";
     var badge = (activeTab === "crypto" || activeTab === "b3" || activeTab === "stocks") ? rsiBadge(activeRsi, rsiContext) : '';
     var preMarketTitle = preMarket && typeof preMarket.delayMinutes === "number" && preMarket.delayMinutes > 0
       ? 'Cotação estimada · aproximadamente ' + preMarket.delayMinutes + ' minutos de atraso'
@@ -587,13 +595,45 @@
       if (!Number.isFinite(close) || close <= 0) return null;
       closes.push(close);
     }
-    return closes.length >= CRYPTO_RSI_MIN_CANDLES ? closes : null;
+    // A vela em formação entra depois como fechamento provisório; por isso a
+    // série fechada precisa de um candle a menos que o total exigido.
+    return closes.length >= CRYPTO_RSI_MIN_CANDLES - 1 ? closes : null;
   }
 
-  function cryptoRsiFresh(symbol, now) {
+  // Segunda 00:00 UTC que abriu a semana de `ms` (a Binance fecha a vela
+  // semanal na segunda 00:00 UTC).
+  function cryptoWeekStart(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return 0;
+    return Math.floor((ms - CRYPTO_WEEK_OFFSET_MS) / CRYPTO_WEEK_MS) * CRYPTO_WEEK_MS + CRYPTO_WEEK_OFFSET_MS;
+  }
+
+  // Série de fechamentos semanais FECHADOS: válida por 1h e somente dentro da
+  // semana em que foi buscada. Na virada da semana a série antiga não contém o
+  // candle que acabou de fechar; tratá-la como vencida evita juntar duas
+  // semanas num único delta.
+  function cryptoRsiSeries(symbol, now) {
     var record = cryptoRsiMemo[symbol];
-    if (!record || typeof record.value !== "number" || !Number.isFinite(record.value)) return null;
-    return now - record.fetchedAt < CRYPTO_RSI_TTL_MS ? record.value : null;
+    if (!record || !Array.isArray(record.closes) || record.closes.length < CRYPTO_RSI_MIN_CANDLES - 1) return null;
+    if (!(now - record.fetchedAt < CRYPTO_RSI_TTL_MS)) return null;
+    // Relógio do servidor estimado pelo âncora do fetch + tempo local decorrido:
+    // um relógio local errado não pode invalidar a série a cada ciclo.
+    var serverNow = record.serverAnchor ? record.serverAnchor + (now - record.fetchedAt) : now;
+    if (record.weekStart !== cryptoWeekStart(serverNow)) return null;
+    return record.closes;
+  }
+
+  // RSI de Wilder com a vela da semana em curso: série fechada + cotação viva
+  // como último fechamento provisório. Recalculado a cada tick SEMPRE a partir
+  // da série imutável — nada é acumulado nem duplicado entre atualizações.
+  function cryptoRsiLive(symbol, price, now) {
+    var closes = cryptoRsiSeries(symbol, now);
+    if (!closes) return null;
+    if (typeof price !== "number" || !Number.isFinite(price) || price <= 0) return null;
+    return cryptoRsiWilder(closes.concat([price]), CRYPTO_RSI_PERIOD);
+  }
+
+  function cryptoRsiContext(symbol) {
+    return symbol === "USDT-BRL" ? "USDT/BRL" : "";
   }
 
   function fetchCryptoRsiSymbol(entry, serverTime) {
@@ -605,13 +645,18 @@
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (rows) {
         var closes = closedCryptoWeeklyCloses(rows, serverTime);
-        var value = closes ? cryptoRsiWilder(closes, 14) : null;
-        if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("RSI semanal inválido");
-        record.value = value;
+        if (!closes) throw new Error("RSI semanal inválido");
+        // Valida com um fechamento provisório neutro (delta 0): a cotação real
+        // só entra no cálculo na hora de exibir. Série plana devolve null.
+        var probe = cryptoRsiWilder(closes.concat([closes[closes.length - 1]]), CRYPTO_RSI_PERIOD);
+        if (typeof probe !== "number") throw new Error("RSI semanal inválido");
+        record.closes = closes;
+        record.weekStart = cryptoWeekStart(serverTime);
+        record.serverAnchor = serverTime;
         record.fetchedAt = Date.now();
         record.failedAt = 0;
         record.failureCount = 0;
-        return value;
+        return true;
       })
       .catch(function () {
         record.failedAt = Date.now();
@@ -630,7 +675,7 @@
     var now = Date.now();
     var needed = CRYPTO.filter(function (entry) {
       var record = cryptoRsiMemo[entry[0]];
-      var fresh = cryptoRsiFresh(entry[0], now) !== null;
+      var fresh = cryptoRsiSeries(entry[0], now) !== null;
       var coolingDown = record.failedAt && now - record.failedAt < CRYPTO_RSI_FAILURE_COOLDOWN_MS;
       return !fresh && !coolingDown;
     });
@@ -941,6 +986,27 @@
     if (activeTab !== "crypto") return;
     var priceEl = grid.querySelector('.tq[data-tq="' + symbolKey(symbol) + '"] .tqPrice');
     if (priceEl) priceEl.textContent = fmtPrice(price, symbolCurrency[symbol] || "USD", !isCrypto(symbol));
+    patchCryptoRsiBadge(symbol, price);
+  }
+
+  // Selo do RSI semanal cripto acompanha o preço no MESMO tick (sem esperar o
+  // ciclo de 5s). Só toca o DOM quando o texto ou a faixa realmente mudam.
+  function patchCryptoRsiBadge(symbol, price) {
+    var badgeEl = grid.querySelector('.tq[data-tq="' + symbolKey(symbol) + '"] .tq-rsi');
+    if (!badgeEl) return;
+    var rsi = cryptoRsiLive(symbol, price, Date.now());
+    if (typeof rsi !== "number" || !Number.isFinite(rsi)) return;
+    var shown = Math.floor(rsi);
+    var band = rsiBand(shown);
+    var text = String(shown);
+    if (badgeEl.textContent === text && badgeEl.classList.contains("tq-rsi-" + band)) return;
+    badgeEl.textContent = text;
+    badgeEl.classList.remove("tq-rsi-compra", "tq-rsi-neutro", "tq-rsi-venda");
+    badgeEl.classList.add("tq-rsi-" + band);
+    var context = cryptoRsiContext(symbol);
+    var label = rsiBandLabel(band);
+    badgeEl.title = "RSI 14 semanal" + (context ? " do par " + context : "") + ": " + text + " — " + label;
+    badgeEl.setAttribute("aria-label", "RSI " + text + " — " + label);
   }
 
   function connectWs() {

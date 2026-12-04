@@ -90,6 +90,7 @@ function mountTicker(options = {}) {
   const intervals = [];
   const documentListeners = {};
   const binanceRequests = [];
+  const sockets = [];
   const pendingRsi = { resolve: null };
   const pendingCryptoTime = { resolve: null };
   const buttons = {
@@ -135,7 +136,7 @@ function mountTicker(options = {}) {
     CustomEvent: class {
       constructor(type, init) { this.type = type; this.detail = init && init.detail; }
     },
-    WebSocket: class { constructor() {} close() {} },
+    WebSocket: class { constructor() { sockets.push(this); } close() {} },
     fetch: (url) => {
       const target = String(url);
       if (target.includes('api.binance.com')) {
@@ -301,6 +302,7 @@ function mountTicker(options = {}) {
     requests,
     intervals,
     binanceRequests,
+    sockets,
     buttons,
     sandbox,
     clickTab: (name) => tabs[name].click(),
@@ -330,6 +332,29 @@ function cardSegment(html, symbol) {
   const cardStart = html.lastIndexOf('<div', start);
   const next = html.indexOf('data-tq="', start + 10);
   return html.slice(cardStart, next === -1 ? html.length : next);
+}
+
+// Selo mínimo para o patch por tick (o harness não monta DOM real).
+function fakeRsiBadge() {
+  const classes = new Set(['tq-rsi', 'tq-rsi-compra']);
+  return {
+    textContent: '',
+    title: '',
+    attrs: {},
+    classes,
+    classList: {
+      contains: (name) => classes.has(name),
+      add: (name) => classes.add(name),
+      remove: (...names) => names.forEach((name) => classes.delete(name)),
+    },
+    setAttribute(name, value) { this.attrs[name] = value; },
+  };
+}
+
+function sendCryptoTick(sockets, pair, price) {
+  const socket = sockets[0];
+  assert.ok(socket && typeof socket.onmessage === 'function', 'WebSocket conectado');
+  socket.onmessage({ data: JSON.stringify({ stream: pair + '@ticker', data: { c: String(price), q: '1', P: '1' } }) });
 }
 
 describe('RSI semanal no Worker', () => {
@@ -1068,11 +1093,99 @@ describe('aba B3 no ticker', () => {
     assert.ok(cardSegment(grid.innerHTML, 'USDT-BRL').includes('RSI 14 semanal do par USDT/BRL'));
   });
 
-  it('54. candle semanal em formação não entra no RSI', async () => {
+  it('54. candle semanal em formação entra no RSI como fechamento provisório', async () => {
     const { grid } = mountTicker({ cryptoRsi: true, cryptoFormingPair: 'BTCUSDT' });
     await settle();
-    assert.equal(cardSegment(grid.innerHTML, 'BTC').includes('tq-rsi'), false);
-    assert.ok(cardSegment(grid.innerHTML, 'ETH').includes('tq-rsi'));
+    const segment = cardSegment(grid.innerHTML, 'BTC');
+    assert.ok(segment.includes('tq-rsi'), 'BTC usa a vela em formação');
+    const closed = CRYPTO_WEEKLY_ROWS.slice(0, 14).map((row) => Number(row[4]));
+    const expected = Math.floor(rsiWilder(closed.concat([121]), 14));
+    assert.ok(
+      segment.includes('title="RSI 14 semanal: ' + expected + ' — '),
+      'valor = série fechada + cotação viva, exibido no inteiro',
+    );
+    assert.ok(cardSegment(grid.innerHTML, 'ETH').includes('tq-rsi'), 'os demais pares seguem com selo');
+  });
+
+  it('54a. selo cripto exibe inteiro no mesmo formato de B3 e STOCKS', async () => {
+    const { grid, clickTab } = mountTicker({ cryptoRsi: true });
+    await settle();
+    assert.match(
+      cardSegment(grid.innerHTML, 'BTC'),
+      /class="tq-rsi tq-rsi-(compra|neutro|venda)"[^>]*>\d{1,3}<\/span>/,
+    );
+    assert.equal(grid.innerHTML.includes('tq-rsi--decimal'), false, 'sem classe de decimal em CRIPTO');
+    clickTab('b3');
+    await settle();
+    assert.equal(grid.innerHTML.includes('tq-rsi--decimal'), false, 'B3 continua inteiro');
+    assert.ok(cardSegment(grid.innerHTML, 'BBAS3.SA').includes('title="RSI 14 semanal: 71 — Venda"'));
+  });
+
+  it('54b. tick ao vivo recalcula o selo sem nova requisição à Binance', async () => {
+    const { grid, sockets, binanceRequests } = mountTicker({ cryptoRsi: true });
+    await settle();
+    const badge = fakeRsiBadge();
+    grid.querySelector = (sel) => (sel.includes('data-tq="BTC"') && sel.includes('.tq-rsi') ? badge : null);
+    const weeklyBefore = binanceRequests.filter((url) => url.includes('interval=1w')).length;
+    sendCryptoTick(sockets, 'btcusdt', 200);
+    await settle();
+    const expected = String(Math.floor(rsiWilder(CRYPTO_WEEKLY_ROWS.map((row) => Number(row[4])).concat([200]), 14)));
+    assert.equal(badge.textContent, expected);
+    assert.ok(badge.classes.has('tq-rsi-venda'), 'faixa acompanha o novo valor');
+    assert.equal(binanceRequests.filter((url) => url.includes('interval=1w')).length, weeklyBefore, 'sem novas requisições');
+  });
+
+  it('54c. atualizações repetidas não acumulam nem duplicam a vela em formação', async () => {
+    const { grid, sockets } = mountTicker({ cryptoRsi: true });
+    await settle();
+    const badge = fakeRsiBadge();
+    grid.querySelector = (sel) => (sel.includes('data-tq="BTC"') && sel.includes('.tq-rsi') ? badge : null);
+    const closed = CRYPTO_WEEKLY_ROWS.map((row) => Number(row[4]));
+    for (let i = 0; i < 5; i += 1) sendCryptoTick(sockets, 'btcusdt', 200);
+    await settle();
+    const expected = String(Math.floor(rsiWilder(closed.concat([200]), 14)));
+    assert.equal(badge.textContent, expected, 'mesmo preço = mesmo RSI (idempotente)');
+    sendCryptoTick(sockets, 'btcusdt', 150);
+    sendCryptoTick(sockets, 'btcusdt', 250);
+    sendCryptoTick(sockets, 'btcusdt', 200);
+    await settle();
+    assert.equal(badge.textContent, expected, 'volta ao mesmo valor: nada foi acumulado');
+  });
+
+  it('54d. preço inválido não altera o selo nem quebra o ticker', async () => {
+    const { grid, sockets } = mountTicker({ cryptoRsi: true });
+    await settle();
+    const badge = fakeRsiBadge();
+    grid.querySelector = (sel) => (sel.includes('data-tq="BTC"') && sel.includes('.tq-rsi') ? badge : null);
+    sendCryptoTick(sockets, 'btcusdt', 200);
+    await settle();
+    const before = badge.textContent;
+    sendCryptoTick(sockets, 'btcusdt', 0);
+    sendCryptoTick(sockets, 'btcusdt', 'abc');
+    await settle();
+    assert.equal(badge.textContent, before);
+  });
+
+  it('54e. virada de semana invalida a série antiga mesmo com TTL válido', async () => {
+    const { binanceRequests, sandbox, tick5s } = mountTicker({ cryptoRsi: true });
+    await settle();
+    // Domingo 23:55 UTC: TTL vencido, nova série da semana que está fechando.
+    sandbox.__now = Date.parse('2026-11-08T23:55:00Z');
+    sandbox.__cryptoServerTime = sandbox.__now;
+    tick5s();
+    await settle();
+    const afterSunday = binanceRequests.filter((url) => url.includes('interval=1w')).length;
+    assert.equal(afterSunday, 16, 'TTL vencido refaz os oito pares');
+    // Segunda 00:05 UTC: 10 min depois (TTL válido), mas a semana virou.
+    sandbox.__now = Date.parse('2026-11-09T00:05:00Z');
+    sandbox.__cryptoServerTime = sandbox.__now;
+    tick5s();
+    await settle();
+    assert.equal(
+      binanceRequests.filter((url) => url.includes('interval=1w')).length,
+      afterSunday + 8,
+      'virada de semana força nova busca',
+    );
   });
 
   it('55. RSI cripto respeita TTL individual de uma hora', async () => {
