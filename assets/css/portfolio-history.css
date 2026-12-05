@@ -103,7 +103,7 @@
 #portfolio-history .ph-mini-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 140px), 1fr)); gap: 7px; margin: 10px 0; }
 #portfolio-history .ph-mini-grid .ph-card strong { font-size: 1.13rem; }
 #portfolio-history .ph-chart-wrap { margin: 9px 0; }
-#portfolio-history .ph-chart-wrap svg { height: 280px; min-height: 0; }
+#portfolio-history .ph-chart-wrap svg { height: auto; min-height: 0; }
 #portfolio-history .ph-chart-wrap svg text { fill: var(--ph-muted); font-size: 13px; }
 #portfolio-history .ph-gridline { stroke: var(--ph-line); }
 #portfolio-history .ph-series { stroke: currentColor; stroke-width: 2.4; }
@@ -113,7 +113,9 @@
 #portfolio-history .ph-chart-legend button { background: transparent; border: 1px solid var(--ph-line); border-radius: 6px; padding: 4px 8px; font: inherit; font-size: .75rem; cursor: pointer; }
 #portfolio-history .ph-chart-legend button::before { content: '●'; margin-right: .4rem; }
 #portfolio-history .ph-chart-legend button[aria-pressed="false"] { opacity: .55; }
-#portfolio-history .ph-endpoints { display: flex; justify-content: space-between; gap: 8px; color: var(--ph-accent); font-weight: 700; font-size: .82rem; }
+#portfolio-history .ph-chart-wrap svg .ph-chart-end { fill: currentColor; font-weight: 800; }
+#portfolio-history .ph-chart-wrap svg .ph-chart-end,
+#portfolio-history .ph-chart-wrap svg .ph-axis-label { paint-order: stroke; stroke: var(--ph-card); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 #portfolio-history .ph-chart-tip { margin: 5px 0 0; color: var(--ph-muted); font-size: .74rem; min-height: 1.1em; }
 #portfolio-history .ph-details summary, #portfolio-history .ph-action-menu summary { cursor: pointer; }
 #portfolio-history .ph-details { margin: 10px 0; font-size: .83rem; }
