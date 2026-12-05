@@ -4,6 +4,8 @@
   var E = root.PortfolioHistoryEngine, S = root.PortfolioHistoryStorage;
   var XLSX_CDN = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
   var ui = { open: false, tab: 'wealth', horizon: '30D', granularity: 'daily', history: null, assets: {}, busy: false, xlsxPromise: null, importPreview: [], authHandler: null };
+  var seriesVisible = {}, assetRequest = 0;
+  var assetFilters = {}, moveFilters = {}, movePage = 0;
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -17,6 +19,16 @@
   function number(v, digits) { return typeof v === 'number' && isFinite(v) ? v.toLocaleString('pt-BR', { maximumFractionDigits: digits == null ? 8 : digits }) : '—'; }
   function pct(v) { return typeof v === 'number' && isFinite(v) ? number(v, 2) + '%' : '—'; }
   function dt(v) { return v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—'; }
+  function minute(v) { return v ? new Date(v).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : '—'; }
+  function quality(v) { return { imported: 'Importado', stale: 'Possivelmente desatualizada', stored: 'Armazenada', live_likely: 'Provavelmente ao vivo', invalid: 'Inválida' }[v] || '—'; }
+  function tone(v, invert) { return v == null || v === 0 ? 'ph-muted' : (invert ? v < 0 : v > 0) ? 'ph-positive' : 'ph-negative'; }
+  function picker(label, options, value, change) {
+    var wrap = el('label', 'ph-picker', label), select = el('select');
+    options.forEach(function (item) { var option = el('option', '', item[1]); option.value = item[0]; select.appendChild(option); });
+    select.value = value;
+    select.addEventListener('change', function () { change(select.value); });
+    wrap.appendChild(select); return wrap;
+  }
   function setStatus(message, kind) { var n = byId('ph-status'); if (n) { n.textContent = message || ''; n.className = 'ph-status ' + (kind || ''); } }
   function setBusy(value) {
     ui.busy = !!value;
@@ -40,8 +52,8 @@
     head.appendChild(titleWrap);
     var toggle = el('button', 'ph-btn ph-secondary', 'Expandir'); toggle.type = 'button'; toggle.id = 'ph-toggle'; toggle.setAttribute('aria-expanded', 'false'); head.appendChild(toggle);
     shell.appendChild(head);
-    var fixed = el('div', 'ph-warning', 'Apagar dados da conta remove também este histórico. Exporte o XLSX antes.'); shell.appendChild(fixed);
-    var status = el('div', 'ph-status'); status.id = 'ph-status'; status.setAttribute('aria-live', 'polite'); shell.appendChild(status);
+    var fixed = el('div', 'ph-warning', 'Apagar dados da conta remove também este histórico. Exporte o XLSX antes.');
+    var status = el('div', 'ph-status'); status.id = 'ph-status'; status.setAttribute('aria-live', 'polite'); titleWrap.appendChild(status);
     var body = el('div', 'ph-body'); body.id = 'ph-body'; body.hidden = true;
     var toolbar = el('div', 'ph-toolbar');
     [['ph-save', 'Gravar histórico'], ['ph-move-add', '+ Movimentação'], ['ph-import', 'Importar XLSX'], ['ph-export', 'Exportar XLSX'], ['ph-sync', 'Sincronizar agora']].forEach(function (x) { var b = el('button', 'ph-btn', x[1]); b.type = 'button'; b.id = x[0]; toolbar.appendChild(b); });
@@ -53,7 +65,7 @@
     body.appendChild(tabs);
     var panel = el('div', 'ph-panel'); panel.id = 'ph-panel'; panel.setAttribute('role', 'tabpanel'); body.appendChild(panel);
     var note = el('p', 'ph-footnote', 'A exportação XLSX é para análise e NÃO é backup restaurável na V1. Use o importador apenas com arquivos próprios.'); body.appendChild(note);
-    shell.appendChild(body); host.appendChild(shell);
+    shell.appendChild(body); shell.appendChild(fixed); host.appendChild(shell);
     bind();
   }
 
@@ -79,9 +91,9 @@
     if (tab) { ui.tab = tab; render(); return; }
     var action = ev.target.getAttribute('data-ph-action'), id = ev.target.getAttribute('data-ph-id');
     if (!action) return;
-    if (action === 'horizon') { ui.horizon = id; renderWealth(); }
+    if (action === 'horizon') { ui.horizon = id; render(); }
     else if (action === 'granularity') { ui.granularity = id; renderWealth(); }
-    else if (action === 'delete-move') mutate(function () { return S.softDelete('movements', id, 'user'); });
+    else if (action === 'delete-move' && root.confirm('Excluir esta movimentação do histórico?')) mutate(function () { return S.softDelete('movements', id, 'user'); });
     else if (action === 'restore-move') mutate(function () { return S.restore('movements', id); });
     else if (action === 'delete-snapshot' && root.confirm('Excluir logicamente este registro?')) mutate(function () { return S.softDelete('snapshots', id, 'user'); });
     else if (action === 'restore-snapshot') mutate(function () { return S.restore('snapshots', id); });
@@ -125,52 +137,136 @@
     var external = 0;
     ms.forEach(function (m) { if (E.countsMovement(m) && last && m.date <= last.recordedAt) { if (m.type === 'aporte_externo') external += m.valueUsd; if (m.type === 'retirada_externa') external -= m.valueUsd; } });
     var perf = E.periodPerformance(activeSnapshots(), ms, ui.horizon, Date.now());
-    [['Patrimônio registrado', totals.current, money], ['Custo das posições' + (totals.costPartial ? ' (parcial)' : ''), totals.invested, money], ['Aportes líquidos externos', last ? external : null, money], ['P/L em aberto' + (totals.costPartial ? ' (parcial)' : ''), totals.profit, money], ['P/L realizado' + (realized.partial ? ' (parcial)' : ''), realized.value, money], ['Retorno do período', perf.returnPct, pct]].forEach(function (c) {
-      var card = el('article', 'ph-card'); card.appendChild(el('span', '', c[0])); card.appendChild(el('strong', '', c[2](c[1]))); if (last) card.appendChild(el('small', '', 'em ' + dt(last.recordedAt))); host.appendChild(card);
+    [['Patrimônio registrado', totals.current, money, 'ph-cyan'], ['Custo das posições' + (totals.costPartial ? ' (parcial)' : ''), totals.invested, money, 'ph-yellow'], ['Aportes líquidos externos', last ? external : null, money, '', 'Valor registrado'], ['P/L em aberto' + (totals.costPartial ? ' (parcial)' : ''), totals.profit, money, tone(totals.profit)], ['P/L realizado' + (realized.partial ? ' (parcial)' : ''), realized.value, money, tone(realized.value)], ['Retorno do período', perf.returnPct, pct, tone(perf.returnPct), perf.variation != null && perf.returnPct == null ? 'Variação bruta: ' + money(perf.variation) : '']].forEach(function (c) {
+      var card = el('article', 'ph-card'); card.appendChild(el('span', '', c[0])); card.appendChild(el('strong', c[3], c[2](c[1]))); if (c[4]) card.appendChild(el('small', '', c[4])); host.appendChild(card);
     });
   }
 
   function buttonGroup(items, active, action) {
     var wrap = el('div', 'ph-filter');
-    items.forEach(function (x) { var b = el('button', x === active ? 'is-active' : '', x); b.type = 'button'; b.setAttribute('data-ph-action', action); b.setAttribute('data-ph-id', x); wrap.appendChild(b); });
+    items.forEach(function (x) { var b = el('button', x === active ? 'is-active' : '', { daily: 'Diário', weekly: 'Semanal', monthly: 'Mensal' }[x] || x); b.type = 'button'; b.setAttribute('aria-pressed', String(x === active)); b.setAttribute('data-ph-action', action); b.setAttribute('data-ph-id', x); wrap.appendChild(b); });
     return wrap;
   }
   function renderWealth() {
-    var host = byId('ph-panel'); clear(host);
+    var host = byId('ph-panel'), now = Date.now(), snaps = activeSnapshots(), moves = movements();
+    clear(host);
     host.appendChild(buttonGroup(['1D', '7D', '30D', '90D', '1A', 'TUDO'], ui.horizon, 'horizon'));
     host.appendChild(buttonGroup(['daily', 'weekly', 'monthly'], ui.granularity, 'granularity'));
-    var range = E.selectHorizon(activeSnapshots(), ui.horizon, Date.now());
-    var points = range.ok ? E.bucketSnapshots(range.points, ui.granularity) : [];
-    host.appendChild(chart(points));
-    host.appendChild(performanceTable());
+    var cards = el('div', 'ph-mini-grid');
+    [['1D','Diário'], ['7D','Semanal'], ['30D','Mensal']].forEach(function (item) {
+      var p = E.periodPerformance(snaps, moves, item[0], now), card = el('article', 'ph-card');
+      card.appendChild(el('span', '', item[1]));
+      card.appendChild(el('strong', tone(p.returnPct == null ? p.variation : p.returnPct), p.returnPct == null ? money(p.variation) : pct(p.returnPct)));
+      card.appendChild(el('small', '', p.returnPct != null ? 'Retorno ajustado' : p.ok ? 'Variação bruta · sem retorno ajustado' : 'Histórico insuficiente'));
+      cards.appendChild(card);
+    });
+    host.appendChild(cards);
+    var capital = null, confirmed = true;
+    var rows = snaps.filter(function (s) { return s.recordedAt <= now; }).map(function (s, i, all) {
+      var totals = s.edit && s.edit.totals || s.totals || {};
+      if (!i) capital = totals.current;
+      else {
+        var prev = all[i - 1], perf = E.periodPerformance([prev, s], moves, 'TUDO', now);
+        confirmed = confirmed && perf.confirmed;
+        if (perf.confirmed && capital != null) capital += perf.netFlows;
+      }
+      return { snapshot: s, date: s.recordedAt, values: [totals.current, totals.invested, capital] };
+    });
+    var visible = E.bucketSnapshots(snaps.filter(function (s) {
+      return s.recordedAt <= now && (ui.horizon === 'TUDO' || s.recordedAt >= now - E.HORIZONS[ui.horizon]);
+    }), ui.granularity);
+    var ids = new Set(visible.map(function (s) { return s.id; }));
+    var details = el('details', 'ph-details'); details.appendChild(el('summary', '', 'Desempenho detalhado')); details.appendChild(performanceTable());
+    host.appendChild(chart(rows.filter(function (r) { return ids.has(r.snapshot.id); }), [
+      ['Patrimônio', 'ph-cyan'], ['Custo', 'ph-yellow'], [confirmed ? 'Capital + aportes líquidos' : 'Capital · fluxos sem confirmação completa', 'ph-positive', !confirmed]
+    ], money, 'Patrimônio', { daily: 2, weekly: 14, monthly: 62 }[ui.granularity] * E.DAY));
+    host.appendChild(details);
   }
-  function chart(points) {
-    var wrap = el('div', 'ph-chart-wrap');
-    if (points.length < 2) { wrap.appendChild(el('p', 'ph-empty', 'Histórico insuficiente: grave ao menos 2 registros no período.')); return wrap; }
-    var w = 900, h = 280, pad = 35, vals = [];
-    var firstTotals = points[0].edit && points[0].edit.totals || points[0].totals || {}, capital = firstTotals.current || 0, capitals = [capital];
-    for (var ci = 1; ci < points.length; ci++) {
-      var confirmation = points[ci].flowsConfirmation, valid = confirmation && confirmation.signature === E.flowSignature(points[ci - 1], points[ci], movements());
-      if (valid) movements().forEach(function (m) { if (E.countsMovement(m) && m.date > points[ci - 1].recordedAt && m.date <= points[ci].recordedAt) { if (m.type === 'aporte_externo') capital += m.valueUsd; if (m.type === 'retirada_externa') capital -= m.valueUsd; } });
-      capitals.push(capital);
+
+  function svgNode(tag, attrs, label) {
+    var node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.keys(attrs).forEach(function (k) { node.setAttribute(k, attrs[k]); });
+    if (label != null) node.textContent = label;
+    return node;
+  }
+
+  function chart(rows, series, format, caption, gap) {
+    var wrap = el('div', 'ph-chart-wrap'), legend = el('div', 'ph-chart-legend'), plot = el('div', 'ph-plot');
+    if (rows.length < 2) { wrap.appendChild(el('p', 'ph-empty', 'Histórico insuficiente para este gráfico.')); return wrap; }
+    var tip = el('p', 'ph-chart-tip', 'Selecione um marcador para consultar o registro.');
+    tip.setAttribute('aria-live', 'polite');
+    wrap.appendChild(legend); wrap.appendChild(plot); wrap.appendChild(tip);
+
+    function draw() {
+      clear(plot); clear(legend);
+      var active = series.map(function (s, i) {
+        var key = caption + i;
+        var enabled = key in seriesVisible ? seriesVisible[key] : !s[2];
+        var b = el('button', s[1], s[0]); b.type = 'button'; b.setAttribute('aria-pressed', String(enabled));
+        b.addEventListener('click', function () { seriesVisible[key] = !enabled; draw(); legend.children[i].focus(); });
+        legend.appendChild(b); return enabled;
+      });
+      var vals = [];
+      rows.forEach(function (r) { r.values.forEach(function (v, i) { if (active[i] && Number.isFinite(v)) vals.push(v); }); });
+      if (!vals.length) { plot.appendChild(el('p', 'ph-empty', 'Selecione uma série com dados.')); return; }
+      var min = vals.reduce(function (a,b) { return Math.min(a,b); }), max = vals.reduce(function (a,b) { return Math.max(a,b); });
+      var margin = (max - min || Math.abs(max) || 1) * .08;
+      min -= margin; max += margin;
+      var left = 112, right = 850, top = 19, bottom = 243;
+      var first = rows[0].date, last = rows[rows.length - 1].date;
+      function x(ms) { return left + (right - left) * (ms - first) / (last - first || 1); }
+      function y(v) { return bottom - (bottom - top) * (v - min) / (max - min); }
+      var svg = svgNode('svg', { viewBox: '0 0 880 280', role: 'group', 'aria-label': caption });
+      var gradientId = caption === 'Patrimônio' ? 'ph-wealth-gradient' : '';
+      if (gradientId) {
+        var g = svgNode('linearGradient', { id: gradientId, x2: '0%', y2: '100%' });
+        g.appendChild(svgNode('stop', { offset: '0%', 'stop-color': '#22d3ee', 'stop-opacity': '.26' }));
+        g.appendChild(svgNode('stop', { offset: '100%', 'stop-color': '#22d3ee', 'stop-opacity': '0' }));
+        var defs = svgNode('defs', {}); defs.appendChild(g); svg.appendChild(defs);
+      }
+      for (var tick = 0; tick <= 4; tick++) {
+        var value = min + (max - min) * tick / 4, py = y(value);
+        svg.appendChild(svgNode('line', { x1: left, x2: right, y1: py, y2: py, class: 'ph-gridline' }));
+        svg.appendChild(svgNode('text', { x: left - 8, y: py + 4, 'text-anchor': 'end' }, format(value)));
+      }
+      for (var t = 0; t <= 4; t++) {
+        var ms = first + (last - first) * t / 4;
+        var date = new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit' });
+        svg.appendChild(svgNode('text', { x: x(ms), y: 269, 'text-anchor': 'middle' }, date));
+      }
+      series.forEach(function (s, i) {
+        if (!active[i]) return;
+        rows.forEach(function (r, k) {
+          var v = r.values[i], prev = rows[k - 1], pv = prev && prev.values[i];
+          if (!Number.isFinite(v) || !Number.isFinite(pv)) return;
+          var dashed = r.date - prev.date > gap;
+          if (gradientId && i === 0 && !dashed) svg.appendChild(svgNode('polygon', { points: [x(prev.date)+','+bottom, x(prev.date)+','+y(pv), x(r.date)+','+y(v), x(r.date)+','+bottom].join(' '), fill: 'url(#' + gradientId + ')' }));
+          svg.appendChild(svgNode('line', { x1: x(prev.date), x2: x(r.date), y1: y(pv), y2: y(v), class: 'ph-series ' + s[1], 'stroke-dasharray': dashed || s[2] ? '6 5' : 'none' }));
+        });
+      });
+      rows.forEach(function (r) {
+        var description = dt(r.date) + ' · ' + series.map(function (s, i) { return s[0] + ': ' + format(r.values[i]); }).join(' · ');
+        r.values.forEach(function (v, i) {
+          if (!active[i] || !Number.isFinite(v)) return;
+          var mark = svgNode('circle', { cx: x(r.date), cy: y(v), r: 4, class: 'ph-marker ' + series[i][1], tabindex: 0, 'aria-label': description });
+          mark.appendChild(svgNode('title', {}, description));
+          ['focus', 'pointerenter', 'click'].forEach(function (event) { mark.addEventListener(event, function () { tip.textContent = description; }); });
+          svg.appendChild(mark);
+        });
+      });
+      plot.appendChild(svg);
+      var ends = el('div', 'ph-endpoints');
+      ends.appendChild(el('span', '', 'Inicial · ' + format(rows[0].values[0])));
+      ends.appendChild(el('span', '', 'Final · ' + format(rows[rows.length - 1].values[0])));
+      plot.appendChild(ends);
     }
-    points.forEach(function (s, i) { var t = s.edit && s.edit.totals || s.totals || {}; vals.push(t.current, t.invested, capitals[i]); });
-    var min = Math.min.apply(Math, vals), max = Math.max.apply(Math, vals); if (max === min) max = min + 1;
-    var t0 = points[0].recordedAt, t1 = points[points.length - 1].recordedAt;
-    function xy(s, key) { var t = s.edit && s.edit.totals || s.totals || {}, x = pad + ((s.recordedAt - t0) / (t1 - t0 || 1)) * (w - pad * 2), y = h - pad - ((t[key] - min) / (max - min)) * (h - pad * 2); return x + ',' + y; }
-    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'Evolução real do patrimônio e do custo, sem interpolação de registros ausentes.');
-    [['current', 'ph-line-current'], ['invested', 'ph-line-cost']].forEach(function (series) { var p = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); p.setAttribute('points', points.map(function (s) { return xy(s, series[0]); }).join(' ')); p.setAttribute('class', series[1]); svg.appendChild(p); });
-    var capitalLine = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-    capitalLine.setAttribute('points', points.map(function (s, i) { var x = pad + ((s.recordedAt - t0) / (t1 - t0 || 1)) * (w - pad * 2), y = h - pad - ((capitals[i] - min) / (max - min)) * (h - pad * 2); return x + ',' + y; }).join(' '));
-    capitalLine.setAttribute('class', 'ph-line-capital'); svg.appendChild(capitalLine);
-    points.forEach(function (s) { var t = s.edit && s.edit.totals || s.totals || {}, c = document.createElementNS('http://www.w3.org/2000/svg', 'circle'), pair = xy(s, 'current').split(','); c.setAttribute('cx', pair[0]); c.setAttribute('cy', pair[1]); c.setAttribute('r', '4'); c.setAttribute('class', 'ph-point'); var title = document.createElementNS('http://www.w3.org/2000/svg', 'title'); title.textContent = dt(s.recordedAt) + ' — ' + money(t.current) + ' — qualidade estimada: ' + (s.priceQuality || '—'); c.appendChild(title); svg.appendChild(c); });
-    wrap.appendChild(svg); wrap.appendChild(el('p', 'ph-legend', 'Patrimônio (ciano) · Custo (amarelo) · Capital de partida + aportes líquidos (verde) · pontos em datas reais'));
-    return wrap;
+    draw(); return wrap;
   }
-  function table(headers, rows) {
+  function table(headers, rows, numeric) {
+    numeric = numeric || [];
     var wrap = el('div', 'ph-table-wrap'), t = el('table', 'ph-table'), th = el('thead'), tr = el('tr');
-    headers.forEach(function (h) { tr.appendChild(el('th', '', h)); }); th.appendChild(tr); t.appendChild(th);
-    var tb = el('tbody'); rows.forEach(function (cells) { var r = el('tr'); cells.forEach(function (c) { var d = el('td'); if (c && c.nodeType) d.appendChild(c); else d.textContent = c == null ? '—' : String(c); r.appendChild(d); }); tb.appendChild(r); }); t.appendChild(tb); wrap.appendChild(t); return wrap;
+    headers.forEach(function (h, i) { tr.appendChild(el('th', numeric.indexOf(i) >= 0 ? 'ph-num' : '', h)); }); th.appendChild(tr); t.appendChild(th);
+    var tb = el('tbody'); rows.forEach(function (cells) { var r = el('tr'); cells.forEach(function (c, i) { var d = el('td', numeric.indexOf(i) >= 0 ? 'ph-num' : ''); d.setAttribute('data-ph-label', headers[i]); if (c && c.nodeType) d.appendChild(c); else d.textContent = c == null ? '—' : String(c); r.appendChild(d); }); tb.appendChild(r); }); t.appendChild(tb); wrap.appendChild(t); return wrap;
   }
   function performanceTable() {
     var rows = E.performanceTable(activeSnapshots(), movements(), Date.now()).map(function (p) {
@@ -181,47 +277,142 @@
   }
 
   function renderAssets() {
-    var host = byId('ph-panel'); clear(host); var snaps = activeSnapshots();
+    var host = byId('ph-panel'), snaps = activeSnapshots(), history = ui.history, request = ++assetRequest;
+    clear(host);
     if (snaps.length < 2) { host.appendChild(el('p', 'ph-empty', 'Grave ao menos 2 registros para comparar ativos.')); return; }
-    Promise.all([S.loadSnapshotAssets(snaps[0].id), S.loadSnapshotAssets(snaps[snaps.length - 1].id)]).then(function (sets) {
-      if (ui.tab !== 'assets') return;
-      var a = { id: snaps[0].id, recordedAt: snaps[0].recordedAt, assets: asArray(sets[0]) }, b = { id: snaps[snaps.length - 1].id, recordedAt: snaps[snaps.length - 1].recordedAt, assets: asArray(sets[1]) };
-      var rows = E.accumulationTable(a, b, movements()).map(function (r) { return [r.ticker + (r.isNew ? ' · novo' : '') + (r.closed ? ' · encerrado' : ''), number(r.previousQuantity), number(r.currentQuantity), pct(r.accumulationPct), money(r.previousAveragePrice), money(r.currentAveragePrice), pct(r.averagePriceChangePct), number(r.bought), number(r.sold)]; });
-      clear(host); host.appendChild(el('h3', '', 'Evolução da acumulação por ativo')); host.appendChild(table(['Ativo', 'Qtd anterior', 'Qtd atual', 'Acumulação %', 'PM anterior', 'PM atual', 'Var. PM %', 'Comprada', 'Vendida'], rows)); host.appendChild(el('p', 'ph-footnote', 'PM = preço médio de aquisição; redução do PM não implica lucro; a variação de quantidade pode incluir correções manuais.'));
-    }).catch(showError);
+    var options = snaps.map(function (s) { return [s.id, minute(s.recordedAt)]; });
+    var range = E.selectHorizon(snaps, ui.horizon, Date.now());
+    var start = snaps.find(function (s) { return s.id === assetFilters.start; }) || (range.ok ? range.start : snaps[0]);
+    var end = snaps.find(function (s) { return s.id === assetFilters.end; }) || snaps[snaps.length - 1];
+    var bar = el('div', 'ph-controls'); host.appendChild(bar);
+    function filter(label, items, value, key) {
+      bar.appendChild(picker(label, items, value, function (v) { assetFilters[key] = v; renderAssets(); }));
+    }
+    filter('Registro inicial', options, start.id, 'start');
+    filter('Registro final', options, end.id, 'end');
+    filter('Exibir', [['all','Todos'], ['changed','Somente movimentados']], assetFilters.scope || 'all', 'scope');
+    filter('Ordenar', [['changed','Alterações primeiro'], ['acc','Acumulação'], ['avg','Variação do preço médio']], assetFilters.sort || 'changed', 'sort');
+    if (start.recordedAt >= end.recordedAt) { host.appendChild(el('p', 'ph-empty', 'Escolha um registro inicial anterior ao final.')); return; }
+    var selected = snaps.filter(function (s) { return s.recordedAt >= start.recordedAt && s.recordedAt <= end.recordedAt; });
+    var compositions = ui.assets;
+    function composition(s) {
+      if (!compositions[s.id]) compositions[s.id] = S.loadSnapshotAssets(s.id).catch(function (e) { delete compositions[s.id]; throw e; });
+      return compositions[s.id].then(function (assets) {
+        return { recordedAt: s.recordedAt, assets: Object.keys(assets).map(function (key) {
+          return Object.assign({}, assets[key], s.edit && s.edit.assets && s.edit.assets[key]);
+        }) };
+      });
+    }
+    Promise.all(selected.map(composition)).then(function (sets) {
+      if (request !== assetRequest || history !== ui.history || ui.tab !== 'assets') return;
+      var all = new Set();
+      sets.forEach(function (s) { s.assets.forEach(function (a) { all.add(a.ticker); }); });
+      var choices = [['','Todos os ativos']].concat(Array.from(all).sort().map(function (t) { return [t,t]; }));
+      var ticker = all.has(assetFilters.ticker) ? assetFilters.ticker : '';
+      bar.insertBefore(picker('Ativo', choices, ticker, function (v) { assetFilters.ticker = v; renderAssets(); }), bar.firstChild);
+      var a = sets[0], b = sets[sets.length - 1];
+      var rows = E.accumulationTable(a, b, movements());
+      function changed(r) { return r.previousQuantity !== r.currentQuantity || r.previousAveragePrice !== r.currentAveragePrice; }
+      if (ticker) {
+        var row = rows.find(function (r) { return r.ticker === ticker; });
+        if (row) {
+          var cards = el('div','ph-mini-grid');
+          [['Quantidade anterior',number(row.previousQuantity)], ['Quantidade atual',number(row.currentQuantity)], ['Acumulação',pct(row.accumulationPct),tone(row.accumulationPct)], ['PM anterior',money(row.previousAveragePrice)], ['PM atual',money(row.currentAveragePrice)], ['Variação do PM',pct(row.averagePriceChangePct),tone(row.averagePriceChangePct,true)]].forEach(function (c) {
+            var card = el('article','ph-card'); card.appendChild(el('span','',c[0])); card.appendChild(el('strong',c[2],c[1])); cards.appendChild(card);
+          });
+          host.appendChild(cards);
+        }
+        var positions = sets.map(function (s) { return { date:s.recordedAt, asset:s.assets.find(function (item) { return item.ticker === ticker; }) }; });
+        host.appendChild(el('h3','','Quantidade acumulada'));
+        host.appendChild(chart(positions.map(function (p) { return { date:p.date, values:[p.asset ? p.asset.quantity : 0] }; }), [['Quantidade','ph-positive']], number, 'Quantidade', 2 * E.DAY));
+        host.appendChild(el('h3','','Preço médio × cotação'));
+        host.appendChild(chart(positions.map(function (p) { return { date:p.date, values:p.asset ? [p.asset.averagePrice,p.asset.currentPrice] : [null,null] }; }), [['Preço médio','ph-yellow'],['Cotação','ph-cyan']], money, 'Preço médio e cotação', 2 * E.DAY));
+        rows = rows.filter(function (r) { return r.ticker === ticker; });
+      } else if (assetFilters.scope === 'changed') rows = rows.filter(function (r) { return changed(r) || r.bought || r.sold; });
+      rows.sort(function (x,y) {
+        var key = { acc:'accumulationPct', avg:'averagePriceChangePct' }[assetFilters.sort];
+        return (key ? (y[key] == null ? -Infinity : y[key]) - (x[key] == null ? -Infinity : x[key]) : Number(changed(y)) - Number(changed(x))) || x.ticker.localeCompare(y.ticker);
+      });
+      host.appendChild(table(['Ativo','Qtd anterior','Qtd atual','Acumulação','PM anterior','PM atual','Var. PM','Comprada','Vendida'], rows.map(function (r) {
+        return [r.ticker + (r.isNew ? ' · novo' : '') + (r.closed ? ' · encerrado' : ''), number(r.previousQuantity), number(r.currentQuantity), el('span',tone(r.accumulationPct),pct(r.accumulationPct)), money(r.previousAveragePrice), money(r.currentAveragePrice), el('span',tone(r.averagePriceChangePct,true),pct(r.averagePriceChangePct)), number(r.bought), number(r.sold)];
+      }), [1,2,3,4,5,6,7,8]));
+      host.appendChild(el('p','ph-footnote','PM = preço médio de aquisição. A rentabilidade depende também da cotação e das operações.'));
+    }).catch(function (err) { if (history === ui.history && request === assetRequest) showError(err); });
   }
 
   function badge(text) { return el('span', 'ph-badge', text); }
   function actionButton(text, action, id) { var b = el('button', 'ph-link', text); b.type = 'button'; b.setAttribute('data-ph-action', action); b.setAttribute('data-ph-id', id); return b; }
+  var moveLabels = { compra:'Compra', venda:'Venda', aporte_externo:'Aporte', retirada_externa:'Retirada', correcao:'Correção' };
+  var moveColors = { compra:'ph-positive', venda:'ph-negative', aporte_externo:'ph-cyan', retirada_externa:'ph-yellow' };
+  function actionMenu(label) {
+    var menu = el('details','ph-action-menu'), trigger = el('summary','','⋯');
+    trigger.setAttribute('aria-label', label); trigger.title = label;
+    menu.appendChild(trigger);
+    menu.addEventListener('click', function (event) { if (event.target.tagName === 'BUTTON') menu.open = false; });
+    return menu;
+  }
   function renderMoves() {
-    var host = byId('ph-panel'); clear(host);
-    var rows = movements().map(function (m) {
-      var labels = el('div'); labels.appendChild(el('span', '', m.type));
+    var host = byId('ph-panel'), all = movements(), bar = el('div','ph-controls');
+    clear(host); host.appendChild(bar);
+    function filter(label, choices, key) {
+      bar.appendChild(picker(label, choices, moveFilters[key] || '', function (v) { moveFilters[key] = v; movePage = 0; renderMoves(); }));
+    }
+    filter('Ativo', [['','Todos']].concat(Array.from(new Set(all.map(function (m) { return m.ticker; }).filter(Boolean))).sort().map(function (t) { return [t,t]; })), 'ticker');
+    filter('Período', [['','Todo o histórico'],['1D','Último dia'],['7D','Últimos 7 dias'],['30D','Últimos 30 dias'],['90D','Últimos 90 dias'],['1A','Último ano']], 'period');
+    filter('Tipo', [['','Todos'],['excluded','Exclusão cadastral']].concat(Object.keys(moveLabels).map(function (key) { return [key,moveLabels[key]]; })), 'type');
+    var now = Date.now();
+    var filtered = all.filter(function (m) {
+      return (!moveFilters.ticker || m.ticker === moveFilters.ticker) &&
+        (!moveFilters.period || m.date > now - E.HORIZONS[moveFilters.period] && m.date <= now) &&
+        (!moveFilters.type || (moveFilters.type === 'excluded' ? m.removedFromSourceAt : m.type === moveFilters.type));
+    });
+    var size = 15, pages = Math.max(1, Math.ceil(filtered.length / size));
+    movePage = Math.min(movePage, pages - 1);
+    var rows = filtered.slice(movePage * size, (movePage + 1) * size).map(function (m) {
+      var labels = el('div'); labels.appendChild(el('strong', moveColors[m.type], moveLabels[m.type] || m.type));
       if (m.initialMigration) labels.appendChild(badge('Migração inicial'));
       if (m.removedFromSourceAt) labels.appendChild(badge('Excluída na origem'));
-      if (!E.countsMovement(m)) labels.appendChild(badge('Fora dos indicadores'));
       if (m.deletedAt) labels.appendChild(badge('Excluída'));
-      var actions = el('div', 'ph-actions');
+      var actions = actionMenu('Ações da movimentação');
       if (m.kind === 'manual' && !m.deletedAt) actions.appendChild(actionButton('Editar', 'edit-move', m.id));
       actions.appendChild(actionButton(m.deletedAt ? 'Restaurar' : 'Excluir', m.deletedAt ? 'restore-move' : 'delete-move', m.id));
-      actions.appendChild(actionButton('Considerar/Desconsiderar', 'toggle-counts', m.id));
-      if (typeof m.metricsOverride === 'boolean') actions.appendChild(actionButton('Padrão', 'reset-counts', m.id));
-      return [dt(m.date), labels, m.ticker || '—', number(m.quantity), money(m.valueUsd), m.financialOrigin || '—', actions];
+      var counts = E.countsMovement(m);
+      actions.appendChild(actionButton(counts ? 'Desconsiderar' : 'Considerar', 'toggle-counts', m.id));
+      if (typeof m.metricsOverride === 'boolean') actions.appendChild(actionButton('Voltar ao padrão', 'reset-counts', m.id));
+      var origin = { nao_classificada:'Não classificada', saldo_interno:'Saldo interno', externo:'Externo' }[m.financialOrigin] || '—';
+      var pnl = Number.isFinite(m.realizedPnl) ? m.realizedPnl : E.realizedPnl(m);
+      return [minute(m.date), labels, m.ticker || '—', number(m.quantity), money(m.price), money(m.valueUsd), el('span',tone(pnl),money(pnl)), origin, counts ? 'Incluída' : 'Fora dos indicadores', actions];
     });
-    host.appendChild(table(['Data', 'Tipo/estado', 'Ativo', 'Quantidade', 'Valor USD', 'Origem financeira', 'Ações'], rows));
+    host.appendChild(table(['Data','Tipo','Ativo','Qtd','Preço unitário','Total','P/L realizado','Origem','Indicadores','Ações'], rows, [3,4,5,6]));
+    if (!filtered.length) host.appendChild(el('p','ph-empty','Nenhuma movimentação para estes filtros.'));
+    if (pages > 1) {
+      var nav = el('div','ph-pagination');
+      [['Anterior',-1],['Próxima',1]].forEach(function (item) {
+        var button = el('button','ph-btn',item[0]); button.type = 'button'; button.disabled = movePage + item[1] < 0 || movePage + item[1] >= pages;
+        button.addEventListener('click',function () { movePage += item[1]; renderMoves(); }); nav.appendChild(button);
+      });
+      nav.insertBefore(el('span','ph-muted','Página ' + (movePage + 1) + ' de ' + pages + ' · ' + filtered.length + ' registros'), nav.lastChild);
+      host.appendChild(nav);
+    }
   }
   function renderRecords() {
-    var host = byId('ph-panel'); clear(host);
-    var rows = asArray(ui.history.snapshots).sort(function (a, b) { return b.recordedAt - a.recordedAt; }).map(function (s) {
-      var t = s.edit && s.edit.totals || s.totals || {}, actions = el('div', 'ph-actions');
-      actions.appendChild(actionButton('Ver composição', 'view-record', s.id));
-      if (!s.deletedAt) actions.appendChild(actionButton('Editar', 'edit-snapshot', s.id));
+    var host = byId('ph-panel'), primary = activeSnapshots(), moves = movements();
+    var index = new Map(primary.map(function (s,i) { return [s.id,i]; }));
+    clear(host);
+    var rows = asArray(ui.history.snapshots).sort(function (a,b) { return b.recordedAt - a.recordedAt; }).map(function (s) {
+      var t = s.edit && s.edit.totals || s.totals || {}, actions = actionMenu('Ações do registro');
+      var i = index.get(s.id), hasInterval = i > 0;
+      var confirmed = hasInterval && s.flowsConfirmation && s.flowsConfirmation.signature === E.flowSignature(primary[i - 1], s, moves);
+      actions.appendChild(actionButton('Ver composição','view-record',s.id));
+      if (!s.deletedAt) actions.appendChild(actionButton('Editar','edit-snapshot',s.id));
       actions.appendChild(actionButton(s.deletedAt ? 'Restaurar' : 'Excluir', s.deletedAt ? 'restore-snapshot' : 'delete-snapshot', s.id));
-      if (s.edit) actions.appendChild(actionButton('Reverter edição', 'revert-edit', s.id));
-      actions.appendChild(actionButton('Confirmar fluxos', 'confirm-flows', s.id));
-      return [dt(s.recordedAt), s.source, money(t.current), s.priceQuality || '—', s.deletedAt ? 'Excluído' : 'Principal derivado por dia', actions];
+      if (s.edit) actions.appendChild(actionButton('Reverter edição','revert-edit',s.id));
+      if (hasInterval) actions.appendChild(actionButton('Confirmar fluxos','confirm-flows',s.id));
+      var status = s.deletedAt ? 'Excluído' : index.has(s.id) ? 'Registro principal' : 'Registro adicional';
+      var flow = hasInterval ? confirmed ? el('span','ph-positive','Confirmados') : el('span','ph-yellow','A confirmar') : '—';
+      return [minute(s.recordedAt), el('span',s.source === 'xlsx' ? 'ph-cyan' : 'ph-muted',s.source === 'xlsx' ? 'Excel' : 'Manual'), money(t.current), money(t.invested), el('span',tone(t.profit),money(t.profit)), number(s.assetCount,0), quality(s.priceQuality), status, flow, actions];
     });
-    host.appendChild(table(['Data', 'Fonte', 'Patrimônio', 'Qualidade estimada', 'Estado', 'Ações'], rows));
+    host.appendChild(table(['Data','Fonte','Patrimônio','Custo','P/L','Ativos','Cotação','Estado','Fluxos','Ações'], rows, [2,3,4,5]));
   }
   function viewRecord(id) {
     S.loadSnapshotAssets(id).then(function (obj) {
@@ -252,11 +443,27 @@
   }
   function editMovement(id) {
     var m = ui.history.movements[id]; if (!m || m.kind !== 'manual') return;
-    var value = +(root.prompt('Novo valor em USD', String(m.valueUsd || '')) || 0);
-    var when = root.prompt('Nova data e hora (AAAA-MM-DDTHH:mm)', new Date(m.date).toISOString().slice(0, 16));
-    var date = Date.parse(when);
-    if (!(value > 0) || !isFinite(date)) { setStatus('Valor ou data inválidos.', 'error'); return; }
-    mutate(function () { return S.movementPatch(id, { valueUsd: value, date: date, dateKey: E.dateKey(date), note: 'Editada apenas no histórico.' }); });
+    var when = root.prompt('Data e hora (inclua o fuso horário)', new Date(m.date).toISOString());
+    if (when === null) return;
+    var value = root.prompt('Valor total em USD', String(m.valueUsd));
+    if (value === null) return;
+    var date = Date.parse(when), fields = { valueUsd: Number(value), date: date };
+    if (!Number.isFinite(fields.valueUsd) || fields.valueUsd <= 0 || !Number.isFinite(date)) { setStatus('Valor ou data inválidos.', 'error'); return; }
+    fields.dateKey = E.dateKey(date);
+    if (m.type === 'compra' || m.type === 'venda') {
+      var quantity = root.prompt('Quantidade', String(m.quantity));
+      if (quantity === null) return;
+      var price = root.prompt('Preço unitário em USD', String(m.price));
+      if (price === null) return;
+      if (!Number.isFinite(Number(quantity)) || Number(quantity) <= 0 || !price.trim() || !Number.isFinite(Number(price)) || Number(price) < 0) {
+        setStatus('Quantidade ou preço inválidos.', 'error'); return;
+      }
+      fields.quantity = Number(quantity); fields.price = Number(price);
+    }
+    var note = root.prompt('Observação do histórico', m.note || '');
+    if (note === null) return;
+    fields.note = note;
+    mutate(function () { return S.movementPatch(id, fields); });
   }
   function confirmFlows(id) {
     var snaps = activeSnapshots(), at = -1;
@@ -337,6 +544,7 @@
     return Promise.resolve(E.fnv1a(text));
   }
   function importFiles(ev) {
+    var ctx = S.getContext();
     var files = Array.prototype.slice.call(ev.target.files || []); ev.target.value = '';
     if (!files.length) return; if (files.length > 50) { setStatus('Máximo de 50 arquivos.', 'error'); return; }
     setBusy(true);
@@ -352,11 +560,24 @@
         }).catch(function (e) { return { file: file.name, error: e.message }; });
       }));
     }).then(function (preview) {
+      if (!S.isCurrent(ctx)) return;
       var msg = preview.map(function (p) { return p.file + ': ' + (p.error || (p.parsed.assets.length + ' ativos, ' + dt(p.parsed.exportedAt))); }).join('\n');
       if (!root.confirm('Pré-visualização:\n' + msg + '\n\nImportar arquivos válidos?')) return;
-      var chain = Promise.resolve();
-      preview.forEach(function (p) { if (!p.error) chain = chain.then(function () { return importOne(p); }); });
-      return chain.then(function () { setStatus('Importação concluída.', 'ok'); return load(); });
+      var chain = Promise.resolve(), imported = 0, duplicates = [], rejected = [];
+      preview.forEach(function (p) {
+        if (p.error) { rejected.push(p.file + ' — ' + p.error); return; }
+        chain = chain.then(function () {
+          if (!S.isCurrent(ctx)) throw new Error('Sessão alterada.');
+          return importOne(p).then(function (result) {
+            if (result.imported) imported++;
+            else duplicates.push(p.file + ' — registro já existente');
+          }, function (err) { rejected.push(p.file + ' — ' + err.message); });
+        });
+      });
+      return chain.then(load).then(function () {
+        setStatus(imported + ' importados · ' + duplicates.length + ' duplicados · ' + rejected.length + ' rejeitados. ' +
+          duplicates.concat(rejected).join(' | '), rejected.length ? 'warning' : 'ok');
+      });
     }).catch(showError).then(function () { setBusy(false); });
   }
   function importOne(item) {
@@ -389,6 +610,9 @@
 
   function authChanged() {
     ui.history = null; ui.assets = {}; ui.importPreview = []; ui.open = false;
+    assetFilters = {}; moveFilters = {}; movePage = 0; seriesVisible = {};
+    clear(byId('ph-panel')); clear(byId('ph-cards'));
+    byId('ph-last').textContent = 'Última gravação: —';
     var body = byId('ph-body'); if (body) body.hidden = true;
     var toggle = byId('ph-toggle'); if (toggle) { toggle.textContent = 'Expandir'; toggle.setAttribute('aria-expanded', 'false'); }
     S.detach();
