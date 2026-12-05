@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="assets/css/login.css?v=2" />
   <link rel="stylesheet" href="assets/css/painel-ativos.css?v=6" />
   <link rel="stylesheet" href="assets/css/graham.css?v=2" />
+  <link rel="stylesheet" href="assets/css/portfolio-history.css?v=1" />
 
   <link rel="stylesheet" href="assets/css/risk-engine-panel.css?v=3" />
   <link rel="stylesheet" href="assets/css/risk-portfolio-panel.css?v=5" />
@@ -1674,6 +1675,7 @@
   </div>
 </section>
 
+<section id="portfolio-history" class="container"></section>
 
 <!-- FOOTER -->
 <footer class="container" style="margin-top:0;margin-bottom:24px;">
@@ -1851,6 +1853,9 @@
 <script defer src="assets/js/portfolio/portfolioLive.js?v=2"></script>
 <script defer src="assets/js/portfolio/portfolioExport.js?v=1"></script>
 <script defer src="assets/js/portfolio/graham.js?v=3"></script>
+<script defer src="assets/js/portfolio/portfolio-history-engine.js?v=1"></script>
+<script defer src="assets/js/portfolio/portfolio-history-storage.js?v=1"></script>
+<script defer src="assets/js/portfolio/portfolio-history-ui.js?v=1"></script>
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(function () {});
