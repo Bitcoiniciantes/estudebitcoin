@@ -116,13 +116,17 @@
   var quoteData = {};
   var pairSymbol = {};
   var symbolCurrency = {};
-  // RSI semanal da aba B3. `rsiBySymbol` é o que o card lê; `rsiMemo` guarda a
-  // última resposta válida por 1h — o refresh de 5s NÃO pode bater no Worker.
-  // O memo é independente de `cache` (que o refresh(true) apaga a cada ciclo).
+  // RSI semanal de STOCKS e B3. `rsiMemo` guarda por 1h a série de fechamentos
+  // FECHADOS (sem a semana em curso) e o instante em que a semana vira. O card
+  // recalcula o Wilder a cada cotação de 15s usando a série imutável + a
+  // cotação regular mais recente como fechamento provisório — o refresh de 15s
+  // NÃO bate no Worker e o memo é independente de `cache` (que o refresh(true)
+  // apaga a cada ciclo). `rsiBySymbol` mantém o último mapa como compatibilidade
+  // e fallback quando a série dinâmica não está disponível.
   var rsiBySymbol = {};
   var rsiMemo = {
-    b3: { at: 0, bySymbol: null, pending: null, signature: "" },
-    stocks: { at: 0, bySymbol: null, pending: null, signature: "stocks" },
+    b3: { at: 0, bySymbol: null, series: null, weekEnd: 0, weekRetryAt: 0, pending: null, signature: "" },
+    stocks: { at: 0, bySymbol: null, series: null, weekEnd: 0, weekRetryAt: 0, pending: null, signature: "stocks" },
   };
   var RSI_TTL_MS = 60 * 60 * 1000;
   var CRYPTO_RSI_TTL_MS = 60 * 60 * 1000;
@@ -199,7 +203,7 @@
 
   function clearB3Data() {
     Object.keys(cache).forEach(function (key) { if (key.indexOf("b3|") === 0) delete cache[key]; });
-    rsiMemo.b3 = { at: 0, bySymbol: null, pending: null, signature: "" };
+    rsiMemo.b3 = { at: 0, bySymbol: null, series: null, weekEnd: 0, weekRetryAt: 0, pending: null, signature: "" };
     if (activeTab === "b3") rsiBySymbol = {};
   }
 
@@ -430,11 +434,16 @@
     var grahamBtn = !isCrypto(quote.symbol) && activeTab !== "b3"
       ? '<button class="tq-graham" data-graham="' + esc(symbolKey(quote.symbol)) + '" aria-label="Ver preço justo de ' + esc(symbolKey(quote.symbol)) + '" title="Preço justo (Graham)">&#9878;</button>'
       : '';
-    // Selo de RSI: cada segmento consulta apenas seu próprio memo. Em CRIPTO o
-    // valor é recalculado com a cotação viva (vela semanal em formação).
+    // Selo de RSI: cada segmento consulta apenas seu próprio memo. Em CRIPTO e
+    // em STOCKS/B3 o valor é recalculado com a cotação regular mais recente
+    // (vela semanal em formação). Em STOCKS/B3 usa `quote.price`, nunca a
+    // estimativa de pré-mercado.
     var quoteSymbol = String(quote.symbol || "").toUpperCase();
+    var regularRsiPrice = typeof quote.price === "number" && Number.isFinite(quote.price) && quote.price > 0
+      ? quote.price : null;
     var activeRsi = activeTab === "crypto" ? cryptoRsiLive(quoteSymbol, price, Date.now()) :
-      (activeTab === "b3" ? (rsiMemo.b3.bySymbol || {})[quoteSymbol] : (activeTab === "stocks" ? (rsiMemo.stocks.bySymbol || {})[quoteSymbol] : null));
+      (activeTab === "b3" ? weeklyRsiLive("b3", quoteSymbol, regularRsiPrice, Date.now()) :
+       (activeTab === "stocks" ? weeklyRsiLive("stocks", quoteSymbol, regularRsiPrice, Date.now()) : null));
     var rsiContext = activeTab === "crypto" ? cryptoRsiContext(quoteSymbol) : "";
     var badge = (activeTab === "crypto" || activeTab === "b3" || activeTab === "stocks") ? rsiBadge(activeRsi, rsiContext) : '';
     var preMarketTitle = preMarket && typeof preMarket.delayMinutes === "number" && preMarket.delayMinutes > 0
@@ -636,6 +645,25 @@
     return symbol === "USDT-BRL" ? "USDT/BRL" : "";
   }
 
+  // RSI semanal de STOCKS/B3 com a semana em curso: série FECHADA (cache de
+  // 1h) + cotação regular mais recente como último fechamento provisório.
+  // Recalculado a cada cotação de 15s SEMPRE a partir da série imutável —
+  // nada é acumulado nem duplicado entre atualizações. Usa `quote.price`
+  // (pregão regular), nunca a estimativa de pré-mercado.
+  function weeklyRsiLive(memoKey, symbol, price, now) {
+    var memo = rsiMemo[memoKey];
+    var entry = memo && memo.series ? memo.series[symbol] : null;
+    if (entry && Array.isArray(entry.closes) && entry.closes.length >= CRYPTO_RSI_MIN_CANDLES - 1) {
+      // Virada da semana: a série antiga não tem a vela que acabou de fechar.
+      if (entry.weekEnd && now >= entry.weekEnd) return null;
+      if (typeof price === "number" && Number.isFinite(price) && price > 0) {
+        return cryptoRsiWilder(entry.closes.concat([price]), CRYPTO_RSI_PERIOD);
+      }
+    }
+    var fallback = memo && memo.bySymbol ? memo.bySymbol[symbol] : null;
+    return typeof fallback === "number" && Number.isFinite(fallback) ? fallback : null;
+  }
+
   function fetchCryptoRsiSymbol(entry, serverTime) {
     var symbol = entry[0];
     var pair = entry[1];
@@ -791,7 +819,9 @@
   }
 
   // RSI semanal (fonte única: janela interna `1wk`, que o Worker calcula sobre
-  // a série de 5 anos). Só é chamado quando o memo está vazio ou vencido.
+  // a série de 5 anos). Só é chamado quando o memo está vazio, vencido (1h) ou
+  // quando a semana virou. Guarda a série FECHADA por símbolo; o cálculo com a
+  // cotação viva acontece no card, a cada atualização de 15s.
   function fetchRsi(assets, memoKey, signature) {
     var now = Date.now();
     var memo = rsiMemo[memoKey];
@@ -804,13 +834,43 @@
           return memo.bySymbol || {};
         }
         var map = {};
+        var series = {};
+        var weekEnd = 0;
         payload.quotes.forEach(function (quote) {
           var symbol = String(quote && quote.symbol || "").toUpperCase();
-          if (symbol && typeof quote.rsi === "number" && Number.isFinite(quote.rsi)) map[symbol] = quote.rsi;
+          if (!symbol) return;
+          if (typeof quote.rsi === "number" && Number.isFinite(quote.rsi)) map[symbol] = quote.rsi;
+          // `rsiCloses` = semanas FECHADAS (o Worker já removeu a semana em
+          // curso). Sem ele (Worker antigo), o card cai no `rsi` estático.
+          if (Array.isArray(quote.rsiCloses) && quote.rsiCloses.length >= CRYPTO_RSI_MIN_CANDLES - 1) {
+            var closes = quote.rsiCloses.filter(function (value) {
+              return typeof value === "number" && Number.isFinite(value) && value > 0;
+            });
+            if (closes.length >= CRYPTO_RSI_MIN_CANDLES - 1) {
+              var quoteWeekEnd = Number(quote.rsiWeekEnd);
+              series[symbol] = {
+                closes: closes,
+                weekStart: Number(quote.rsiWeekStart) || 0,
+                weekEnd: Number.isFinite(quoteWeekEnd) ? quoteWeekEnd : 0,
+              };
+              if (series[symbol].weekEnd > 0 && (!weekEnd || series[symbol].weekEnd < weekEnd)) {
+                weekEnd = series[symbol].weekEnd;
+              }
+            }
+          }
         });
+        var previousWeekEnd = memo.weekEnd;
         memo.at = now;
         memo.bySymbol = map;
+        memo.series = series;
+        memo.weekEnd = weekEnd;
         memo.signature = signature;
+        // Se o limite da semana já passou e a resposta ainda é da mesma semana
+        // (estimativa adiantada por horário de verão), não entra em loop de
+        // requisições: aguarda o próximo TTL antes de tentar de novo.
+        memo.weekRetryAt = weekEnd && now >= weekEnd && (!previousWeekEnd || weekEnd <= previousWeekEnd)
+          ? now + RSI_TTL_MS
+          : 0;
         return map;
       })
       .catch(function () { return memo.bySymbol || {}; })
@@ -822,12 +882,15 @@
     return request;
   }
 
-  // Porta de entrada do RSI no ciclo de render. Com memo válido (1h) resolve
-  // na hora, sem request — é o que impede o refresh de 5s de bater no Worker.
+  // Porta de entrada do RSI no ciclo de render. Com memo válido (1h e mesma
+  // semana) resolve na hora, sem request — é o que impede o refresh de 15s de
+  // bater no Worker.
   function ensureRsi(assets, memoKey, signature) {
     var now = Date.now();
     var memo = rsiMemo[memoKey];
-    if (memo.bySymbol && memo.signature === signature && (now - memo.at) < RSI_TTL_MS) {
+    var ttlFresh = memo.bySymbol && memo.signature === signature && (now - memo.at) < RSI_TTL_MS;
+    var weekFresh = !memo.weekEnd || now < memo.weekEnd || now < (memo.weekRetryAt || 0);
+    if (ttlFresh && weekFresh) {
       rsiBySymbol = memo.bySymbol;
       return Promise.resolve(rsiBySymbol);
     }

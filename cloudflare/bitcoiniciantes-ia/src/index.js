@@ -617,6 +617,58 @@ function exchangeDateKey(seconds, timeZone) {
   return date.toISOString().slice(0, 10);
 }
 
+// Converte meia-noite de uma data civil da bolsa para UTC. O segundo passe
+// resolve semanas em que o offset muda por horário de verão. `gmtoffset` é
+// apenas fallback para runtimes sem suporte ao fuso IANA informado pelo Yahoo.
+function exchangeLocalMidnightUtc(year, month, day, timeZone, gmtoffset) {
+  const localAsUtc = Date.UTC(year, month - 1, day);
+  try {
+    const offsetAt = (utcMs) => {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }).formatToParts(new Date(utcMs));
+      const part = (type) => Number(parts.find((item) => item.type === type)?.value);
+      return Date.UTC(part("year"), part("month") - 1, part("day"),
+        part("hour"), part("minute"), part("second")) - utcMs;
+    };
+    const first = localAsUtc - offsetAt(localAsUtc);
+    return localAsUtc - offsetAt(first);
+  } catch {
+    return localAsUtc - (Number(gmtoffset) || 0) * 1000;
+  }
+}
+
+// Semana de negociação (segunda 00:00 local) que contém `nowMs`. As velas
+// semanais fechadas do Yahoo são carimbadas na abertura de segunda-feira
+// local; a vela em formação pode vir com o horário do último negócio. Início
+// e fim são convertidos separadamente para preservar a virada de DST.
+function exchangeWeekBounds(nowMs, meta) {
+  const timeZone = (meta && meta.exchangeTimezoneName) || "UTC";
+  const dateKey = exchangeDateKey(Math.floor(nowMs / 1000), timeZone);
+  if (!dateKey) return { start: null, end: null };
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const localMidnightUtc = Date.UTC(year, month - 1, day);
+  const dow = (new Date(localMidnightUtc).getUTCDay() + 6) % 7; // 0 = segunda
+  const mondayLocalUtc = localMidnightUtc - dow * 24 * 60 * 60 * 1000;
+  const monday = new Date(mondayLocalUtc);
+  const nextMonday = new Date(mondayLocalUtc + 7 * 24 * 60 * 60 * 1000);
+  const gmtoffset = meta && meta.gmtoffset;
+  const start = exchangeLocalMidnightUtc(
+    monday.getUTCFullYear(), monday.getUTCMonth() + 1, monday.getUTCDate(), timeZone, gmtoffset,
+  );
+  const end = exchangeLocalMidnightUtc(
+    nextMonday.getUTCFullYear(), nextMonday.getUTCMonth() + 1, nextMonday.getUTCDate(), timeZone, gmtoffset,
+  );
+  return { start, end };
+}
+
 function fillLastCandle(result, nowMs, symbol) {
   const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
   const closes = result.indicators?.quote?.[0]?.close;
@@ -682,6 +734,7 @@ function yahooMarketTimestamp(meta, state) {
 function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
   const result = raw && Array.isArray(raw.chart?.result) ? raw.chart.result[0] : null;
   if (!result) return null;
+  const meta = result.meta || {};
   const timestamps = Array.isArray(result.timestamp) ? result.timestamp : [];
   const closes = result.indicators?.quote?.[0]?.close;
   if (!timestamps.length || !Array.isArray(closes)) return null;
@@ -698,6 +751,19 @@ function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
   // fillLastCandle — o fill injeta o preço vivo como um ponto extra da última
   // vela e, na semana em formação, contaria o mesmo período duas vezes.
   const rsiCloses = cfg.rsi ? points.map((point) => point.close) : null;
+  // Série FECHADA para o RSI dinâmico do cliente: remove TODAS as velas da
+  // semana em curso. O Yahoo pode devolver mais de uma vela na semana corrente
+  // (a parcial até o último dia fechado + o pregão de hoje); ambas precisam
+  // sair para o cliente acrescentar a cotação regular mais recente UMA única
+  // vez como fechamento provisório. `rsiWeekEnd` deixa o cliente invalidar o
+  // memo na virada da semana mesmo dentro do TTL de 1h.
+  const rsiWeek = cfg.rsi ? exchangeWeekBounds(nowMs, meta) : null;
+  const rsiClosedCloses = cfg.rsi
+    ? points
+        .filter((point) => !(rsiWeek && rsiWeek.start !== null &&
+          point.time * 1000 >= rsiWeek.start && point.time * 1000 < rsiWeek.end))
+        .map((point) => point.close)
+    : null;
   const filled = fillLastCandle(result, nowMs, symbol);
   if (filled) points.push(filled);
   const last = points[points.length - 1];
@@ -717,7 +783,6 @@ function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
   }
   if (base.time >= last.time) base = points[Math.max(0, points.length - 2)] || base;
   const changePct = base.close ? ((last.close - base.close) / base.close) * 100 : 0;
-  const meta = result.meta || {};
   const marketState = yahooMarketState(meta, Math.floor(nowMs / 1000));
   const quote = {
     symbol: meta.symbol || symbol,
@@ -735,6 +800,11 @@ function computeQuote(raw, symbol, cfg, nowMs = Date.now()) {
     marketState,
   };
   if (rsiCloses) quote.rsi = rsiWilder(rsiCloses, cfg.rsi);
+  if (rsiClosedCloses) {
+    quote.rsiCloses = rsiClosedCloses;
+    quote.rsiWeekStart = rsiWeek.start;
+    quote.rsiWeekEnd = rsiWeek.end;
+  }
   if (shortHistory) quote.shortHistory = true;
   return quote;
 }
@@ -882,6 +952,19 @@ function mapLimit(items, limit, worker) {
   });
 }
 
+// O TTL de 1h do `1wk` não pode atravessar a virada da semana: a série
+// guardada ainda não contém a semana que acabou de fechar. Se qualquer quote
+// do corpo tem `rsiWeekEnd` no passado, o cache é ignorado e a série é
+// refeita — uma vez por virada, não a cada 15s.
+function quotesCacheExpiredByWeek(body, nowMs) {
+  if (!body || body.window !== "1wk" || !body.entries) return false;
+  for (const quote of Object.values(body.entries)) {
+    const weekEnd = Number(quote && quote.rsiWeekEnd);
+    if (Number.isFinite(weekEnd) && weekEnd > 0 && nowMs >= weekEnd) return true;
+  }
+  return false;
+}
+
 function quotesInRequestedOrder(rawAssets, cached) {
   const bySymbol = cached.entries;
   const body = {
@@ -916,7 +999,9 @@ async function assetQuotes(request) {
         : QUOTE_CACHE_TTL_MS;
   if (!hasRepeatedAssets) {
     const cached = cachedQuotesBody(cacheKey);
-    if (cached) return json(request, quotesInRequestedOrder(rawAssets, cached));
+    if (cached && !quotesCacheExpiredByWeek(cached, Date.now())) {
+      return json(request, quotesInRequestedOrder(rawAssets, cached));
+    }
   }
   const load = (async () => {
     const configs = [cfg].concat(cfg.fallbacks || []);
@@ -1078,6 +1163,7 @@ function rlClientIp(request) {
 
 // Mantém a linha de exportação histórica para consumidores/testes legados.
 export { rlKeyFor, rlTtlSeconds, FUND_RL_LIMIT, computeQuote, exchangeDateKey, rsiWilder, QUOTE_WINDOWS };
+export { quotesCacheExpiredByWeek };
 export { yahooMarketState, yahooMarketTimestamp };
 export { computePreMarketEstimates, isYahooPreMarket, preMarketCurrentAgeLimit, yahooDelayMinutes };
 function pickNum(...vals) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { chromium } from 'playwright';
-import { computeQuote, rsiWilder, QUOTE_WINDOWS } from '../cloudflare/bitcoiniciantes-ia/src/index.js';
+import { computeQuote, rsiWilder, QUOTE_WINDOWS, quotesCacheExpiredByWeek } from '../cloudflare/bitcoiniciantes-ia/src/index.js';
 
 const TICKER_SRC = fs.readFileSync(new URL('../assets/js/ticker-widget.js', import.meta.url), 'utf8');
 const WORKER_SRC = fs.readFileSync(new URL('../cloudflare/bitcoiniciantes-ia/src/index.js', import.meta.url), 'utf8');
@@ -25,6 +25,30 @@ const WILDER_CLOSES = [
   46.03, 45.61, 46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64, 46.21, 46.25,
   45.71, 46.45, 45.78, 45.35, 44.03, 44.18, 44.22, 44.57, 43.42, 42.66, 43.13,
 ];
+
+// Série fechada usada nos testes dinâmicos de STOCKS/B3. Oscila para que a
+// cotação provisória realmente altere o Wilder (uma série monótona daria 100).
+const DYNAMIC_SERIES = Array.from({ length: 20 }, (_, index) =>
+  100 + Math.sin(index / 2.3) * 7 + Math.cos(index / 1.7) * 3 + (index % 2 ? 0.8 : -0.8));
+
+// Semana corrente do NOW (segunda 2026-11-02 00:00 BRT = 03:00Z).
+const LIVE_WEEK = {
+  weekStart: Date.parse('2026-11-02T03:00:00Z'),
+  weekEnd: Date.parse('2026-11-09T03:00:00Z'),
+};
+
+function liveSeries(overrides = {}) {
+  return { closes: DYNAMIC_SERIES.slice(), ...LIVE_WEEK, ...overrides };
+}
+
+// 262 velas + DUAS velas na semana em curso, como o Yahoo devolve hoje para
+// vários papéis (a parcial até o último dia fechado + o pregão de hoje).
+function weeklyPointsWithCurrentWeek(count = 262) {
+  const points = weeklyPoints(count);
+  points.push({ time: ts('2026-11-02T03:00:00Z'), close: 130 });
+  points.push({ time: ts('2026-11-03T21:00:00Z'), close: 131 });
+  return points;
+}
 
 function ts(iso) {
   return Math.floor(Date.parse(iso) / 1000);
@@ -240,6 +264,18 @@ function mountTicker(options = {}) {
       "QBTC11.SA": 70,
       "USIM5.SA": null
     };
+    // Série semanal FECHADA injetada pelo teste (opcional). Quando presente,
+    // os cards recalculam o Wilder com a cotação regular do próprio card.
+    globalThis.__applySeries = function (q) {
+      var s = globalThis.__series && globalThis.__series[q.symbol];
+      if (s && Array.isArray(s.closes)) {
+        q.rsiCloses = s.closes.slice();
+        q.rsiWeekStart = s.weekStart || 0;
+        q.rsiWeekEnd = s.weekEnd || 0;
+      }
+      return q;
+    };
+    globalThis.__stockPrices = { NVDA: 204.64, "^GSPC": 5000 };
     globalThis.__b3Quotes = function (withRsi) {
       return __B3.map(function (item) {
         var q = {
@@ -256,8 +292,14 @@ function mountTicker(options = {}) {
         if (__payloadMode === "missingBase") delete q.baseClose;
         if (__payloadMode === "badBase") q.baseClose = 1;
         if (withRsi && __RSI[item[0]] !== null) q.rsi = __RSI[item[0]];
-        return q;
+        return __applySeries(q);
       });
+    };
+    globalThis.__stockQuotes = function () {
+      return [
+        { symbol: "NVDA", name: "NVIDIA", price: __stockPrices.NVDA, changePct: 55.3, volume: 1000, closes: [1, 2, 3], currency: "USD", rsi: 68.5 },
+        { symbol: "^GSPC", name: "S&P 500", price: __stockPrices["^GSPC"], changePct: 0.5, volume: 1000, closes: [1, 2, 3], currency: "USD" },
+      ].map(__applySeries);
     };
     globalThis.__payload = function (assets, win) {
       if (win === "1wk") {
@@ -270,12 +312,9 @@ function mountTicker(options = {}) {
         }
         if (list.indexOf("VALE3.SA") !== -1) return { window: "1wk", quotes: __b3Quotes(true) };
         if (__payloadMode === "lowStocks") return { window: "1wk", quotes: [
-          { symbol: "NVDA", name: "NVIDIA", price: 204.64, changePct: 55.3, volume: 1000, closes: [1, 2, 3], currency: "USD", rsi: 30.5 },
+          { symbol: "NVDA", name: "NVIDIA", price: __stockPrices.NVDA, changePct: 55.3, volume: 1000, closes: [1, 2, 3], currency: "USD", rsi: 30.5 },
         ] };
-        return { window: "1wk", quotes: [
-          { symbol: "NVDA", name: "NVIDIA", price: 204.64, changePct: 55.3, volume: 1000, closes: [1, 2, 3], currency: "USD", rsi: 68.5 },
-          { symbol: "^GSPC", name: "S&P 500", price: 5000, changePct: 0.5, volume: 1000, closes: [1, 2, 3], currency: "USD" },
-        ] };
+        return { window: "1wk", quotes: __stockQuotes() };
       }
       var list = assets.split(",");
       if (__payloadMode === "missingIbov" && list.indexOf("VALE3.SA") !== -1) {
@@ -284,10 +323,8 @@ function mountTicker(options = {}) {
       if (list.indexOf("VALE3.SA") !== -1) return { window: win, quotes: __b3Quotes(false) };
       return {
         window: win,
-        quotes: [
-          { symbol: "NVDA", name: "NVIDIA", price: 204.64, changePct: 55.3, volume: 1000, closes: [1, 2, 3], currency: "USD" },
-          { symbol: "^GSPC", name: "S&P 500", price: 5000, changePct: 0.5, volume: 1000, closes: [1, 2, 3], currency: "USD" }
-        ]
+        quotes: __stockQuotes(),
+        preMarketEstimates: globalThis.__preMarket || undefined
       };
     };
   `, sandbox);
@@ -412,6 +449,50 @@ describe('RSI semanal no Worker', () => {
     assert.equal(computeQuote({}, 'VALE3.SA', QUOTE_WINDOWS['24h'], NOW), null);
   });
 
+  it('6b. RSI fechado remove TODAS as velas da semana em curso (duplicadas)', () => {
+    const points = weeklyPointsWithCurrentWeek();
+    const quote = computeQuote(makeRaw(points, { gmtoffset: -3 * 60 * 60 }), 'VALE3.SA', QUOTE_WINDOWS['1wk'], NOW);
+    // As duas velas da semana corrente (02/11 e 03/11) ficam de fora.
+    assert.equal(quote.rsiCloses.length, points.length - 2, 'semana em curso inteira fora');
+    assert.equal(quote.rsiWeekStart, Date.parse('2026-11-02T03:00:00Z'), 'segunda 00:00 BRT');
+    assert.equal(quote.rsiWeekEnd, Date.parse('2026-11-09T03:00:00Z'), 'próxima segunda 00:00 BRT');
+    assert.deepEqual(
+      quote.rsiCloses,
+      points.slice(0, -2).map((item) => item.close),
+      'remove exatamente as duas velas correntes sem alterar o histórico',
+    );
+    assert.equal(quote.rsiCloses.at(-1), points[points.length - 3].close, 'última semana fechada preservada');
+    assert.equal(quote.price, 131, 'cotação regular segue sendo o preço do card');
+    assert.equal(
+      rsiWilder(quote.rsiCloses.concat([quote.price]), 14),
+      rsiWilder(points.slice(0, -2).map((item) => item.close).concat([131]), 14),
+      'fechadas + cotação viva = RSI dinâmico esperado',
+    );
+    // A série CRUA do Worker ainda conta a semana em curso: é o valor legado
+    // (não usado pelo card), preservado só para compatibilidade.
+    assert.equal(quote.rsi, rsiWilder(points.map((item) => item.close), 14));
+  });
+
+  it('6c. semana em curso usa o fuso da bolsa (horário de verão)', () => {
+    const points = weeklyPoints(20, '2026-07-10T13:30:00Z');
+    const meta = { exchangeTimezoneName: 'America/New_York', gmtoffset: -4 * 60 * 60, currency: 'USD' };
+    const nowSummer = Date.parse('2026-07-15T20:00:00Z');
+    const quote = computeQuote(makeRaw(points, meta), 'NVDA', QUOTE_WINDOWS['1wk'], nowSummer);
+    assert.equal(quote.rsiWeekStart, Date.parse('2026-07-13T04:00:00Z'), 'segunda 00:00 EDT');
+    assert.equal(quote.rsiWeekEnd, Date.parse('2026-07-20T04:00:00Z'));
+    assert.equal(quote.rsiCloses.length, points.length, 'nenhuma vela na semana em curso');
+  });
+
+  it('6d. fim da semana respeita a virada de horário de verão', () => {
+    const points = weeklyPoints(20, '2026-02-27T14:30:00Z');
+    const meta = { exchangeTimezoneName: 'America/New_York', gmtoffset: -5 * 60 * 60, currency: 'USD' };
+    const nowBeforeDst = Date.parse('2026-03-04T20:00:00Z');
+    const quote = computeQuote(makeRaw(points, meta), 'NVDA', QUOTE_WINDOWS['1wk'], nowBeforeDst);
+    assert.equal(quote.rsiWeekStart, Date.parse('2026-03-02T05:00:00Z'), 'segunda 00:00 EST');
+    assert.equal(quote.rsiWeekEnd, Date.parse('2026-03-09T04:00:00Z'), 'próxima segunda 00:00 EDT');
+    assert.equal(quote.rsiWeekEnd - quote.rsiWeekStart, 167 * 60 * 60 * 1000, 'semana civil tem 167h na entrada do DST');
+  });
+
   it('7. RSI sai da série crua (262 velas), não do downsample de 40', () => {
     // Série semanal oscilante: o downsample espaça as amostras e desloca o RSI.
     const points = weeklyPoints(262).map((item, index) => ({
@@ -443,11 +524,23 @@ describe('RSI semanal no Worker', () => {
       rsiWilder(points.slice(0, -1).map((item) => item.close), 14),
       'o ponto preenchido não entra no RSI',
     );
+    assert.equal(quote.rsiCloses.length, points.length - 1, 'buraco não entra na série fechada');
+    assert.equal(quote.rsiCloses.includes(999.99), false, 'cotação viva nunca entra na série fechada');
   });
 
   it('9. 1wk tem TTL próprio de 1h (não rebaixa tudo a cada minuto)', () => {
     assert.ok(WORKER_SRC.includes('const QUOTE_CACHE_TTL_1WK_MS = 60 * 60 * 1000;'));
     assert.ok(WORKER_SRC.includes('windowKey === "1wk"'));
+  });
+
+  it('9a. cache 1wk é ignorado quando a semana do payload já virou', () => {
+    const body = { window: '1wk', entries: { 'VALE3.SA': { rsiWeekEnd: NOW } } };
+    assert.equal(quotesCacheExpiredByWeek(body, NOW - 1), false, 'ainda dentro da semana');
+    assert.equal(quotesCacheExpiredByWeek(body, NOW), true, 'limite atingido invalida o cache');
+    assert.equal(quotesCacheExpiredByWeek(body, NOW + 1), true);
+    assert.equal(quotesCacheExpiredByWeek({ window: '24h', entries: {} }, NOW), false, 'só a janela 1wk');
+    assert.equal(quotesCacheExpiredByWeek({ window: '1wk', entries: {} }, NOW), false);
+    assert.equal(quotesCacheExpiredByWeek(null, NOW), false);
   });
 
   it('10. 1wk nunca vira botão de janela na UI', () => {
@@ -1320,5 +1413,116 @@ describe('aba B3 no ticker', () => {
     h.tick5s();
     await settle();
     assert.ok(h.binanceRequests.length > beforeCrypto, 'Binance continua no ciclo de 5 s');
+  });
+
+  it('63. B3 recalcula o RSI a cada cotação de 15s sem novo request 1wk', async () => {
+    const h = mountTicker();
+    h.sandbox.__series = { 'VALE3.SA': liveSeries() };
+    await settle();
+    h.clickTab('b3');
+    await settle();
+    const first = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([60]), 14));
+    assert.ok(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('>' + first + '</span>'), 'série fechada + cotação');
+    const before = rsiRequests(h.requests).length;
+    assert.equal(before, 1);
+
+    h.sandbox.__B3.find((row) => row[0] === 'VALE3.SA')[1] = 70;
+    h.tick15s();
+    await settle();
+    const second = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([70]), 14));
+    assert.notEqual(first, second, 'cotação diferente muda o RSI');
+    assert.ok(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('>' + second + '</span>'), 'selo acompanha o tick');
+    assert.equal(rsiRequests(h.requests).length, before, 'não rebate no 1wk');
+  });
+
+  it('64. STOCKS recalcula o RSI a cada cotação de 15s', async () => {
+    const h = mountTicker();
+    h.sandbox.__series = { NVDA: liveSeries() };
+    await settle();
+    h.clickTab('stocks');
+    await settle();
+    const first = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([204.64]), 14));
+    assert.ok(cardSegment(h.grid.innerHTML, 'NVDA').includes('>' + first + '</span>'));
+    const before = rsiRequests(h.requests).length;
+
+    h.sandbox.__stockPrices.NVDA = 300;
+    h.tick15s();
+    await settle();
+    const second = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([300]), 14));
+    assert.notEqual(first, second);
+    assert.ok(cardSegment(h.grid.innerHTML, 'NVDA').includes('>' + second + '</span>'));
+    assert.equal(rsiRequests(h.requests).length, before, 'série de 1h continua válida');
+  });
+
+  it('65. STOCKS não usa a estimativa de pré-mercado no RSI', async () => {
+    const h = mountTicker();
+    h.sandbox.__series = { '^GSPC': liveSeries() };
+    h.sandbox.__stockPrices['^GSPC'] = 100;
+    h.sandbox.__preMarket = { '^GSPC': { price: 120, changePct: 2, delayMinutes: 3 } };
+    await settle();
+    h.clickTab('stocks');
+    await settle();
+    const regular = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([100]), 14));
+    const estimated = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([120]), 14));
+    const segment = cardSegment(h.grid.innerHTML, '^GSPC');
+    assert.ok(segment.includes('tq-pre-market'), 'preço exibido é a estimativa');
+    assert.notEqual(regular, estimated, 'as duas séries dão RSI diferentes');
+    assert.ok(segment.includes('>' + regular + '</span>'), 'RSI usa a cotação regular');
+    assert.equal(segment.includes('>' + estimated + '</span>'), false, 'estimativa não entra no RSI');
+  });
+
+  it('66. virada de semana invalida a série e rebusca o 1wk', async () => {
+    const h = mountTicker();
+    h.sandbox.__series = { 'VALE3.SA': liveSeries() };
+    await settle();
+    h.clickTab('b3');
+    await settle();
+    assert.equal(rsiRequests(h.requests).length, 1);
+    assert.ok(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('tq-rsi'));
+
+    h.sandbox.__now = LIVE_WEEK.weekEnd + 60 * 1000;
+    h.tick15s();
+    await settle();
+    assert.equal(rsiRequests(h.requests).length, 2, 'virada força nova série');
+    assert.equal(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('tq-rsi'), false, 'série vencida não é exibida');
+
+    // Na segunda, o Worker devolve a semana recém-fechada + a nova em curso.
+    const nextWeek = {
+      weekStart: LIVE_WEEK.weekEnd,
+      weekEnd: LIVE_WEEK.weekEnd + 7 * 24 * 60 * 60 * 1000,
+    };
+    const nextCloses = DYNAMIC_SERIES.concat([60]);
+    h.sandbox.__series = { 'VALE3.SA': { closes: nextCloses, ...nextWeek } };
+    h.sandbox.__now += 61 * 60 * 1000;
+    h.tick15s();
+    await settle();
+    assert.equal(rsiRequests(h.requests).length, 3);
+    const expected = Math.floor(rsiWilder(nextCloses.concat([60]), 14));
+    assert.ok(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('>' + expected + '</span>'), 'nova semana reancorada');
+  });
+
+  it('67. atualizações repetidas não acumulam a semana em curso', async () => {
+    const h = mountTicker();
+    h.sandbox.__series = { 'VALE3.SA': liveSeries() };
+    await settle();
+    h.clickTab('b3');
+    await settle();
+    const priceOf = () => h.sandbox.__B3.find((row) => row[0] === 'VALE3.SA')[1];
+    h.sandbox.__B3.find((row) => row[0] === 'VALE3.SA')[1] = 70;
+    const expected = Math.floor(rsiWilder(DYNAMIC_SERIES.concat([70]), 14));
+    for (let i = 0; i < 3; i += 1) {
+      h.tick15s();
+      await settle();
+    }
+    assert.equal(priceOf(), 70);
+    assert.ok(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('>' + expected + '</span>'), 'idempotente');
+    h.sandbox.__B3.find((row) => row[0] === 'VALE3.SA')[1] = 50;
+    h.tick15s();
+    await settle();
+    h.sandbox.__B3.find((row) => row[0] === 'VALE3.SA')[1] = 70;
+    h.tick15s();
+    await settle();
+    assert.ok(cardSegment(h.grid.innerHTML, 'VALE3.SA').includes('>' + expected + '</span>'), 'volta ao mesmo valor sem acumular');
+    assert.equal(rsiRequests(h.requests).length, 1, 'uma única série durante todo o teste');
   });
 });
