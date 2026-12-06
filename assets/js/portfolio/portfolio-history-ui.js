@@ -249,10 +249,11 @@
       for (var tick = 0; tick <= Math.round((max - min) / step); tick++) {
         var value = min + step * tick, py = y(value);
         if (Math.abs(value) < step * 1e-8) value = 0;
-        var axisLabel = format === money && Math.abs(value) >= 1000
+        var digits = compact ? Math.max(2, Math.min(8, Math.ceil(-Math.log10(step)))) : 0;
+        var axisLabel = compact ? value.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits }) : format === money && Math.abs(value) >= 1000
           ? 'US$ ' + number(value / (Math.abs(value) >= 1000000 ? 1000000 : 1000), 2) + (Math.abs(value) >= 1000000 ? 'M' : 'k') : format(value);
         svg.appendChild(svgNode('line', { x1: left, x2: right, y1: py, y2: py, class: 'ph-gridline' }));
-        svg.appendChild(svgNode('text', { x: left + 4, y: py - 4, class: 'ph-axis-label' }, axisLabel));
+        svg.appendChild(svgNode('text', { x: left + 4, y: py - 4, class: compact ? 'ph-axis-label ph-position-y-label' : 'ph-axis-label' }, axisLabel));
       }
       for (var t = 0; t <= 4; t++) {
         var ms = first + (last - first) * t / 4;
@@ -601,8 +602,8 @@
   }
 
   function plotGraphBars(card, rows, signed) {
-    var width = signed ? Math.max(320, card.clientWidth - 14) : 560;
-    var left = signed ? width * .07 : 64, right = signed ? width * .97 : 546;
+    var width = signed ? Math.max(320, card.clientWidth - 14) : Math.max(320, card.clientWidth - 14, 78 + rows.length * 52);
+    var left = signed ? width * .07 : 64, right = signed ? width * .97 : width - 14;
     var max = 0, min = 0, top = 12, bottom = 112;
     rows.forEach(function (r) { r.values.forEach(function (v) { max = Math.max(max,v); min = Math.min(min,v); }); });
     var approx = (max - min || 1) / 4;
@@ -670,12 +671,18 @@
         ['focus','pointerenter','click'].forEach(function (event) { mark.addEventListener(event, function () { tip.textContent = detail; }); });
         svg.appendChild(mark);
       });
-      if (i === rows.length - 1 || cx - previousLabel >= 75 && (span ? right - 14 - cx : area * (rows.length - 1 - i)) >= 75) {
-        svg.appendChild(svgNode('text', { x:cx,y:129,'text-anchor':'middle' }, signed ? r.label.slice(5).split('-').reverse().join('/') : r.label));
+      if (!signed || i === rows.length - 1 || cx - previousLabel >= 75 && (span ? right - 14 - cx : area * (rows.length - 1 - i)) >= 75) {
+        var label = /^\d{4}-\d{2}-\d{2}$/.test(r.label) ? r.label.slice(5).split('-').reverse().join('/') : r.label.replace(/^(\d{4})-(W?\d{2})$/, '$2/$1');
+        svg.appendChild(svgNode('text', { x:cx,y:129,'text-anchor':'middle' }, label));
         previousLabel = cx;
       }
     });
-    var plot = el('div','ph-graph-bars'); plot.appendChild(svg); card.appendChild(plot); card.appendChild(tip);
+    var plot = el('div', signed ? 'ph-graph-bars' : 'ph-graph-bars ph-volume-scroll');
+    if (!signed) {
+      plot.tabIndex = 0; plot.setAttribute('role', 'region'); plot.setAttribute('aria-label', 'Agrupamentos do volume de compras e vendas');
+      svg.style.width = width + 'px';
+    }
+    plot.appendChild(svg); card.appendChild(plot); card.appendChild(tip);
   }
 
   function badge(text) { return el('span', 'ph-badge', text); }

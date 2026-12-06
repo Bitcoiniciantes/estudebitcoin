@@ -212,3 +212,7 @@
 #portfolio-history .ph-graph-card .ph-chart-wrap { margin-top: 3px; padding: 0; }
 #portfolio-history .ph-graph-card .ph-footnote { margin-block: 3px; }
 #portfolio-history .ph-graph-full .ph-graph-bars svg { max-height: 135px; }
+#portfolio-history .ph-graph-card .ph-chart-wrap svg .ph-position-y-label { font-size: 11px; opacity: .8; }
+#portfolio-history .ph-volume-scroll { max-width: 100%; overflow-x: auto; }
+#portfolio-history .ph-volume-scroll svg { max-width: none; }
+#portfolio-history .ph-volume-scroll svg text { font-size: 10px; }
