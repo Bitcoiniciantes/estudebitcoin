@@ -132,27 +132,37 @@
   #portfolio-history .ph-table td { display: grid; grid-template-columns: minmax(82px, 1fr) minmax(0, 1.6fr); gap: 8px; }
   #portfolio-history .ph-table td::before { content: attr(data-ph-label); color: var(--ph-muted); text-align: left; }
 }
-#portfolio-history .ph-graph-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-#portfolio-history .ph-graph-card { min-width: 0; min-height: 260px; padding: 12px; border-radius: 12px; border: 1px solid var(--ph-line); background: var(--ph-card); }
-#portfolio-history .ph-graph-card h3 { margin: 0 0 8px; }
+#portfolio-history .ph-graph-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+#portfolio-history .ph-graph-card { min-width: 0; padding: 9px; border-radius: 10px; border: 1px solid var(--ph-line); background: var(--ph-card); }
+#portfolio-history .ph-graph-card h3 { margin: 0 0 6px; }
 #portfolio-history .ph-graph-full { grid-column: 1 / -1; }
-#portfolio-history .ph-graph-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,120px),1fr)); gap: 8px; margin: 9px 0; }
-#portfolio-history .ph-graph-stats div { border-radius: 7px; padding: 6px 8px; background: var(--ph-bg); }
+#portfolio-history .ph-graph-stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,100px),1fr)); gap: 6px; margin: 6px 0; }
+#portfolio-history .ph-graph-stats div { min-width: 0; }
 #portfolio-history .ph-graph-stats dt { font-size: .72rem; color: var(--ph-muted); }
-#portfolio-history .ph-graph-stats dd { margin: 3px 0 0; overflow-wrap: anywhere; font-weight: 700; font-variant-numeric: tabular-nums; }
-#portfolio-history .ph-graph-row { position: relative; margin: 7px 0; font-size: .77rem; }
+#portfolio-history .ph-graph-stats dd { margin: 1px 0 0; overflow-wrap: anywhere; font-size: .83rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+#portfolio-history .ph-graph-row { position: relative; margin: 5px 0; font-size: .86rem; font-variant-numeric: tabular-nums; }
 #portfolio-history .ph-graph-row-tip { display: none; position: absolute; z-index: 2; bottom: 100%; max-width: 100%; padding: 4px 7px; border-radius: 5px; background: var(--ph-bg); color: var(--ph-text); pointer-events: none; }
 #portfolio-history .ph-graph-row:hover .ph-graph-row-tip, #portfolio-history .ph-graph-row:focus .ph-graph-row-tip { display: block; }
-#portfolio-history .ph-graph-row-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; }
-#portfolio-history .ph-diverging, #portfolio-history .ph-average-track { position: relative; height: 6px; margin-top: 4px; border-radius: 8px; background: var(--ph-line); }
+#portfolio-history .ph-graph-row-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 1px 6px; font-weight: 750; }
+#portfolio-history .ph-graph-comparison { margin-left: auto; color: var(--ph-muted); font-size: .76rem; font-weight: 500; }
+#portfolio-history .ph-diverging, #portfolio-history .ph-average-track { position: relative; height: 12px; margin-top: 3px; border-radius: 8px; background: var(--ph-line); }
+#portfolio-history .ph-average-track { height: 6px; }
+#portfolio-history .ph-average-marker { position: absolute; top: -2px; height: 10px; border-left: 2px solid var(--ph-muted); }
+#portfolio-history .ph-graph-hero { display: flex; align-items: baseline; flex-wrap: wrap; gap: 1px 8px; margin: 3px 0 5px; font-variant-numeric: tabular-nums; }
+#portfolio-history .ph-graph-hero strong { font-size: 1.3rem; line-height: 1.15; overflow-wrap: anywhere; }
+#portfolio-history .ph-graph-change { font-size: 1.02rem; font-weight: 750; }
+#portfolio-history .ph-graph-hero small { flex-basis: 100%; font-size: .73rem; color: var(--ph-muted); }
+#portfolio-history .ph-volume-share { display: flex; height: 8px; overflow: hidden; border-radius: 6px; margin: 4px 0; }
+#portfolio-history .ph-graph-card .ph-chart-wrap { margin: 4px 0 0; padding: 0; border: 0; }
+#portfolio-history .ph-graph-card .ph-footnote { margin: 4px 0; }
 #portfolio-history .ph-diverging::after { content: ''; position: absolute; left: 50%; height: 100%; border-left: 1px solid var(--ph-muted); }
 #portfolio-history .ph-diverging span, #portfolio-history .ph-average-track span { display: block; position: absolute; height: 100%; border-radius: inherit; }
 #portfolio-history .ph-bar-gain { background: var(--ph-green); fill: var(--ph-green); }
 #portfolio-history .ph-bar-loss { background: var(--ph-red); fill: var(--ph-red); }
 #portfolio-history .ph-bar-current { background: var(--ph-accent); }
 #portfolio-history .ph-bar-initial { background: var(--ph-muted); }
-#portfolio-history .ph-graph-bars svg { display: block; width: 100%; height: auto; max-height: 260px; }
-#portfolio-history .ph-graph-bars text { fill: var(--ph-muted); font-size: 11px; }
+#portfolio-history .ph-graph-bars svg { display: block; width: 100%; height: auto; max-height: 180px; }
+#portfolio-history .ph-graph-bars text { fill: var(--ph-muted); font-size: 12px; }
 #portfolio-history .ph-graph-bars rect { cursor: pointer; }
 #portfolio-history .ph-graph-bars rect:focus { stroke: var(--ph-text); stroke-width: 2; outline: none; }
 #portfolio-history .ph-graph-zero { stroke: var(--ph-muted); }

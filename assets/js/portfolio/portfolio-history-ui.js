@@ -207,7 +207,7 @@
     return node;
   }
 
-  function chart(rows, series, format, caption, gap) {
+  function chart(rows, series, format, caption, gap, compact) {
     var wrap = el('div', 'ph-chart-wrap'), legend = el('div', 'ph-chart-legend'), plot = el('div', 'ph-plot');
     if (rows.length < 2) { wrap.appendChild(el('p', 'ph-empty', 'Histórico insuficiente para este gráfico.')); return wrap; }
     var tip = el('p', 'ph-chart-tip', 'Selecione um marcador para consultar o registro.');
@@ -233,12 +233,13 @@
       var step = [1, 2, 2.5, 5, 10].find(function (size) { return size * magnitude >= targetStep; }) * magnitude;
       min = Math.floor((min - margin) / step) * step;
       max = Math.ceil((max + margin) / step) * step;
-      var left = 22, right = 858, top = 40, bottom = 243;
+      var left = compact ? 35 : 22, right = compact ? 525 : 858;
+      var top = compact ? 22 : 40, bottom = compact ? 120 : 243;
       var first = rows[0].date, last = rows[rows.length - 1].date;
       function x(ms) { return left + (right - left) * (ms - first) / (last - first || 1); }
       function y(v) { return bottom - (bottom - top) * (v - min) / (max - min); }
-      var svg = svgNode('svg', { viewBox: '0 0 880 280', role: 'group', 'aria-label': caption });
-      var gradientId = caption === 'Patrimônio' ? 'ph-wealth-gradient' : '';
+      var svg = svgNode('svg', { viewBox: compact ? '0 0 560 146' : '0 0 880 280', role: 'group', 'aria-label': caption });
+      var gradientId = compact ? 'ph-position-gradient' : caption === 'Patrimônio' ? 'ph-wealth-gradient' : '';
       if (gradientId) {
         var g = svgNode('linearGradient', { id: gradientId, gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: bottom });
         g.appendChild(svgNode('stop', { offset: '0%', 'stop-color': '#22d3ee', 'stop-opacity': '.20' }));
@@ -256,7 +257,7 @@
       for (var t = 0; t <= 4; t++) {
         var ms = first + (last - first) * t / 4;
         var date = new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit' });
-        svg.appendChild(svgNode('text', { x: x(ms), y: 269, 'text-anchor': 'middle' }, date));
+        svg.appendChild(svgNode('text', { x: x(ms), y: compact ? 139 : 269, 'text-anchor': 'middle' }, date));
       }
       series.forEach(function (s, i) {
         if (!active[i]) return;
@@ -278,7 +279,7 @@
           svg.appendChild(mark);
         });
       });
-      if (active[0]) [rows[0], rows[rows.length - 1]].forEach(function (r, i) {
+      if (active[0] && !compact) [rows[0], rows[rows.length - 1]].forEach(function (r, i) {
         if (!Number.isFinite(r.values[0])) return;
         var px = x(r.date);
         svg.appendChild(svgNode('text', { x: px, y: y(r.values[0]) - 15, 'text-anchor': i ? 'end' : 'start', class: 'ph-chart-end ' + series[0][1] }, (i ? 'Final · ' : 'Inicial · ') + format(r.values[0])));
@@ -384,6 +385,14 @@
       list.appendChild(item);
     });
     card.appendChild(list);
+  }
+
+  function graphHero(card, value, change, color, context) {
+    var hero = el('div', 'ph-graph-hero');
+    hero.appendChild(el('strong', color, value));
+    hero.appendChild(el('span', 'ph-graph-change ' + color, change));
+    hero.appendChild(el('small', '', context));
+    card.appendChild(hero);
   }
 
   function effectiveGraphMoves() {
@@ -496,40 +505,43 @@
   function renderGraphAverages(card, rows) {
     var changed = rows.filter(function (r) { return r.previousAveragePrice !== r.currentAveragePrice; });
     if (!changed.length) { graphEmpty(card); return; }
-    card.appendChild(el('p', 'ph-footnote', 'Inicial em cinza · Final em ciano · Escala por ativo'));
     changed.forEach(function (r) {
       var initial = r.previousAveragePrice > 0 ? r.previousAveragePrice : null;
       var final = r.closed || r.currentAveragePrice > 0 ? r.currentAveragePrice : null;
       var delta = initial != null && final != null ? r.averagePriceChangePct : null;
-      var label = money(initial) + ' → ' + money(final) + ' · ' + pct(delta);
-      var row = graphRow(card, r.ticker, label, tone(delta, true), r.ticker + ' · ' + label);
+      var comparison = money(initial) + ' → ' + money(final);
+      var row = graphRow(card, r.ticker, pct(delta), tone(delta, true), r.ticker + ' · ' + comparison + ' · ' + pct(delta));
+      row.firstChild.insertBefore(el('span', 'ph-graph-comparison', comparison), row.firstChild.lastChild);
       var max = Math.max(initial || 0, final || 0);
       if (!max) return;
-      [initial, final].forEach(function (value, i) {
-        if (value == null) return;
-        var track = el('div','ph-average-track'), bar = el('span', i ? 'ph-bar-current' : 'ph-bar-initial');
-        bar.style.width = (100 * value / max) + '%';
-        track.appendChild(bar); row.appendChild(track);
-      });
+      var track = el('div','ph-average-track'), bar = el('span','ph-bar-current');
+      if (final != null) { bar.style.width = (100 * final / max) + '%'; track.appendChild(bar); }
+      if (initial != null) {
+        var marker = el('i', 'ph-average-marker');
+        marker.style.left = (100 * initial / max) + '%'; track.appendChild(marker);
+      }
+      row.appendChild(track);
     });
   }
 
   function renderGraphPosition(card, sets, ticker, rows) {
     var row = rows.find(function (r) { return r.ticker === ticker; });
-    if (row) graphStats(card, [
-      ['Quantidade inicial', number(row.previousQuantity)], ['Quantidade final', number(row.currentQuantity)],
-      ['Acumulação', pct(row.accumulationPct), tone(row.accumulationPct)],
+    if (row) {
+      graphHero(card, number(row.currentQuantity) + ' ' + ticker, pct(row.accumulationPct), tone(row.accumulationPct), 'Quantidade acumulada');
+      graphStats(card, [
+      ['Quantidade inicial', number(row.previousQuantity)],
       ['PM inicial', money(row.isNew || row.previousAveragePrice <= 0 ? null : row.previousAveragePrice)],
       ['PM final', money(row.closed || row.currentAveragePrice > 0 ? row.currentAveragePrice : null)],
       ['Variação do PM', pct(row.currentAveragePrice <= 0 && !row.closed ? null : row.averagePriceChangePct), tone(row.averagePriceChangePct,true)]
-    ]);
+      ]);
+    }
     var points = sets.map(function (s) {
       var a = s.assets.find(function (p) { return p.ticker === ticker; });
       return { date: s.recordedAt, values: [a ? a.quantity : null] };
     });
     if (!points.some(function (p) { return Number.isFinite(p.values[0]); })) { graphEmpty(card); return; }
     if (points.length === 1) { graphEmpty(card); return; }
-    card.appendChild(chart(points, [['Quantidade · ' + ticker, 'ph-cyan']], number, 'Quantidade de ' + ticker, 2 * E.DAY));
+    card.appendChild(chart(points, [['Quantidade · ' + ticker, 'ph-cyan']], number, 'Quantidade de ' + ticker, 2 * E.DAY, true));
   }
 
   function renderGraphVolume(card, moves, filters) {
@@ -555,6 +567,16 @@
     });
     if (!count) { graphEmpty(card); return; }
     graphStats(card, [['Comprado',money(bought),'ph-positive'],['Vendido',money(sold),'ph-negative'],['Saldo líquido',money(bought - sold),tone(bought - sold)],['Operações',number(count,0)]]);
+    if (bought + sold > 0) {
+      var share = el('div', 'ph-volume-share');
+      share.setAttribute('role', 'img');
+      share.setAttribute('aria-label', 'Proporção financeira: compras ' + money(bought) + ', vendas ' + money(sold));
+      [[bought, 'ph-bar-gain'], [sold, 'ph-bar-loss']].forEach(function (item) {
+        var segment = el('span', item[1]);
+        segment.style.width = (100 * item[0] / (bought + sold)) + '%'; share.appendChild(segment);
+      });
+      card.appendChild(share);
+    }
     var legend = el('p','ph-footnote');
     legend.appendChild(el('span','ph-positive','● Compras'));
     legend.appendChild(document.createTextNode(' · '));
@@ -574,20 +596,19 @@
     }).filter(function (r) { return Number.isFinite(r.values[0]); });
     if (!rows.length) { graphEmpty(card); return; }
     var latest = rows[rows.length - 1], t = latest.totals;
-    graphStats(card, [['Último P/L em aberto' + (t.costPartial ? ' · parcial' : ''),money(t.profit),tone(t.profit)],
-      ['Sobre o custo das posições',pct(t.profitability),tone(t.profitability)],['Registro',minute(latest.date)]]);
+    graphHero(card, money(t.profit), pct(t.profitability), tone(t.profit), 'Último P/L em aberto' + (t.costPartial ? ' · parcial' : '') + ' · ' + minute(latest.date));
     plotGraphBars(card, rows, true);
   }
 
   function plotGraphBars(card, rows, signed) {
-    var max = 0, min = 0, width = 560, left = 64, right = 546, top = 15, bottom = 166;
+    var max = 0, min = 0, width = 560, left = 64, right = 546, top = 12, bottom = 112;
     rows.forEach(function (r) { r.values.forEach(function (v) { max = Math.max(max,v); min = Math.min(min,v); }); });
     var approx = (max - min || 1) / 4;
     var magnitude = Math.pow(10, Math.floor(Math.log10(approx)));
     var step = magnitude * [1,2,2.5,5,10].find(function (n) { return n * magnitude >= approx; });
     min = Math.floor(min / step) * step; max = Math.ceil(max / step) * step || (min === 0 ? step : 0);
     function y(v) { return bottom - (bottom - top) * (v - min) / (max - min); }
-    var svg = svgNode('svg', { viewBox: '0 0 ' + width + ' 194', role: 'group', 'aria-label': signed ? 'P/L em aberto em USD' : 'Compras e vendas em USD' });
+    var svg = svgNode('svg', { viewBox: '0 0 ' + width + ' 137', role: 'group', 'aria-label': signed ? 'P/L em aberto em USD' : 'Compras e vendas em USD' });
     for (var tick = 0; tick <= Math.round((max - min) / step); tick++) {
       var value = min + tick * step, py = y(value);
       svg.appendChild(svgNode('line', { x1:left,x2:right,y1:py,y2:py,class:Math.abs(value) < step * 1e-8 ? 'ph-graph-zero' : 'ph-gridline' }));
@@ -596,25 +617,59 @@
     var area = (right - left) / rows.length, zero = y(0);
     var span = signed && rows[rows.length - 1].date - rows[0].date;
     var previousLabel = -Infinity;
-    var tip = el('p','ph-chart-tip','Selecione uma barra para ver os valores.'); tip.setAttribute('aria-live','polite');
+    var tip = el('p','ph-chart-tip',signed ? 'Selecione um marcador para ver o registro.' : 'Selecione uma barra para ver os valores.'); tip.setAttribute('aria-live','polite');
+    function x(r,i) {
+      return span ? left + 14 + (r.date - rows[0].date) / span * (right - left - 28) : left + (i + .5) * area;
+    }
+    if (signed) {
+      var defs = svgNode('defs', {});
+      [['gain', '#34d399', top], ['loss', '#f87171', bottom]].forEach(function (item) {
+        var gradient = svgNode('linearGradient', { id:'ph-pl-' + item[0], gradientUnits:'userSpaceOnUse', x1:0, x2:0, y1:zero, y2:item[2] });
+        gradient.appendChild(svgNode('stop', { offset:'0%', 'stop-color':item[1], 'stop-opacity':'.04' }));
+        gradient.appendChild(svgNode('stop', { offset:'100%', 'stop-color':item[1], 'stop-opacity':'.36' }));
+        defs.appendChild(gradient);
+      });
+      svg.appendChild(defs);
+      function segment(x0,v0,x1,v1,gap) {
+        var color = v0 < 0 || v1 < 0 ? 'loss' : 'gain';
+        if (!gap) svg.appendChild(svgNode('polygon', {
+          points:[x0+','+zero,x0+','+y(v0),x1+','+y(v1),x1+','+zero].join(' '), fill:'url(#ph-pl-' + color + ')'
+        }));
+        svg.appendChild(svgNode('line', {
+          x1:x0,y1:y(v0),x2:x1,y2:y(v1),class:'ph-series ' + (color === 'gain' ? 'ph-positive' : 'ph-negative'),
+          'stroke-dasharray':gap ? '5 4' : 'none'
+        }));
+      }
+      rows.forEach(function (r,i) {
+        if (!i) return;
+        var prev = rows[i-1], a = prev.values[0], b = r.values[0], x0 = x(prev,i-1), x1 = x(r,i);
+        var gap = r.date - prev.date > 2 * E.DAY;
+        if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+          var crossing = x0 + (x1 - x0) * a / (a - b);
+          segment(x0,a,crossing,0,gap); segment(crossing,0,x1,b,gap);
+        } else segment(x0,a,x1,b,gap);
+      });
+    }
     rows.forEach(function (r,i) {
-      var cx = span ? left + 14 + (r.date - rows[0].date) / span * (right - left - 28) : left + (i + .5) * area;
+      var cx = x(r,i);
       var detail = r.detail || r.label + ' · Compras ' + money(r.values[0]) + ' · Vendas ' + money(r.values[1]);
       r.values.forEach(function (v,j) {
-        var bar = Math.max(.5, Math.min(24, area * (signed ? .65 : .34)));
-        var rect = svgNode('rect', {
-          x: cx + (signed ? -bar/2 : j === 0 ? -bar : 0), y: Math.min(y(v),zero),
+        var bar = Math.max(.5, Math.min(24, area * .34));
+        var mark = signed ? svgNode('circle', {
+          cx:cx,cy:y(v),r:i === rows.length - 1 ? 5 : 3.5,
+          class:'ph-marker ' + tone(v), tabindex:0, 'aria-label':detail
+        }) : svgNode('rect', {
+          x: cx + (j === 0 ? -bar : 0), y: Math.min(y(v),zero),
           width: bar, height: Math.max(1, Math.abs(y(v)-zero)), rx: Math.min(2,bar/3),
-          class: (signed ? v >= 0 : j === 0) ? 'ph-bar-gain' : 'ph-bar-loss',
+          class: j === 0 ? 'ph-bar-gain' : 'ph-bar-loss',
           tabindex: 0, 'aria-label': detail
         });
-        if (signed && i === rows.length - 1) rect.setAttribute('stroke', 'currentColor');
-        rect.appendChild(svgNode('title', {}, detail));
-        ['focus','pointerenter','click'].forEach(function (event) { rect.addEventListener(event, function () { tip.textContent = detail; }); });
-        svg.appendChild(rect);
+        mark.appendChild(svgNode('title', {}, detail));
+        ['focus','pointerenter','click'].forEach(function (event) { mark.addEventListener(event, function () { tip.textContent = detail; }); });
+        svg.appendChild(mark);
       });
       if (i === rows.length - 1 || cx - previousLabel >= 75 && (span ? right - 14 - cx : area * (rows.length - 1 - i)) >= 75) {
-        svg.appendChild(svgNode('text', { x:cx,y:185,'text-anchor':'middle' }, signed ? r.label.slice(5).split('-').reverse().join('/') : r.label));
+        svg.appendChild(svgNode('text', { x:cx,y:129,'text-anchor':'middle' }, signed ? r.label.slice(5).split('-').reverse().join('/') : r.label));
         previousLabel = cx;
       }
     });
