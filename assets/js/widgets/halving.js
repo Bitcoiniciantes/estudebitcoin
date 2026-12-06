@@ -15,6 +15,7 @@
   const signedPct = value => value == null ? '—' : (value < 0 ? '−' : '+') +
     Math.abs(value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
   const fixedDepth = value => '−' + num(value) + '%';
+  const scenarioReached = (low, price) => low == null ? null : low.price <= price;
   const historicalNote = '<p class="halv__historical-note">Referências históricas, não previsões nem recomendações de investimento.</p>';
   const dateBR = value => new Date(value).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
   const mean = values => values.reduce((sum, value) => sum + value, 0) / values.length;
@@ -210,7 +211,10 @@
           <small>${num(Math.max(0, elapsed - avgDays))}d além da média · ${num(Math.max(0, elapsed - maxDays))}d além do máximo</small>`, 'clock')}
         ${info('Régua de fundos <small>(sobre o topo)</small>', ruler(data) + `<div class="halv__metrics halv__scenarios">${[50, 70, avgDepth].map((depth, i) => {
           const label = i === 2 ? signedPct(-depth) + ' <small>· Média histórica</small>' : fixedDepth(depth);
-          return `<div><span>${label}</span><strong class="halv__${['green', 'amber', 'red'][i]}">${usd(data.top.price * (1 - depth / 100))}</strong></div>`;
+          const price = data.top.price * (1 - depth / 100);
+          const reached = scenarioReached(data.low, price);
+          return `<div><span>${label}<small class="halv__scenario-status ${reached ? 'halv__green' : 'halv__scenario-open'}">${reached == null ? 'Sem dados' : reached ? 'Já atingido' : 'Não atingido'}</small></span>
+            <strong class="halv__${['green', 'amber', 'red'][i]}">${usd(price)}</strong></div>`;
         }).join('')}</div>`, 'bars', 'halv__depth')}
         ${info('Mínima desde o topo', data.low ? `<p><strong class="halv__large halv__green">${usd(data.low.price)}</strong> · ${dateBR(data.low.date)}</p>
           <p>Queda parcial: <b class="halv__red">${pct(data.partial)}</b> · Recuperação: <b class="halv__green">${pct(data.price == null ? null : change(data.low.price, data.price))}</b></p>
@@ -258,10 +262,10 @@
         <div class="halv__table-scroll"><table><thead><tr><th>Queda</th><th>Preço hipotético</th><th>Variação a partir do preço atual</th><th>Mínima observada</th></tr></thead>
         <tbody>${scenarios.sort((a, b) => a - b).map(depth => {
           const price = data.top.price * (1 - depth / 100);
-          const reached = data.low && data.low.price <= price;
+          const reached = scenarioReached(data.low, price);
           return `<tr><th scope="row">${depth === avgDepth ? 'Média: ' + signedPct(-depth) : fixedDepth(depth)}</th><td>${usd(price)}</td>
             <td>${signedPct(data.price == null ? null : change(data.price, price))}</td>
-            <td class="${reached ? 'halv__green' : 'halv__scenario-open'}">${data.low ? (reached ? 'Atingido' : 'Ainda em aberto') : 'Sem dados'}</td></tr>`;
+            <td class="${reached ? 'halv__green' : 'halv__scenario-open'}">${reached == null ? 'Sem dados' : reached ? 'Atingido' : 'Ainda em aberto'}</td></tr>`;
         }).join('')}</tbody></table></div>
         <div class="halv__slider"><label for="halv-simulate">Simular queda desde o topo</label>
           <input type="range" id="halv-simulate" min="30" max="90" step="any" value="${simulated}">

@@ -582,6 +582,10 @@ input[type="date"].dca__input::-webkit-date-and-time-value {
 #halving-root .halv__radar .halv__blue { color:#69b9ff; }
 #halving-root .halv__radar .halv__violet { color:#c899ff; }
 #halving-root .halv__scenarios, #halving-root .halv__history { margin-top:9px; }
+#halving-root .halv__scenarios > div { padding-block:1px; }
+#halving-root .halv__scenarios .halv__scenario-status {
+  display:block; font-size:.625rem; line-height:10px; font-weight:650; white-space:nowrap;
+}
 #halving-root .halv__table-scroll { margin-block:6px; }
 #halving-root .halv__radar table { width:100%; border-collapse:collapse; font-size:.87rem; }
 #halving-root .halv__radar :is(th,td) { border:1px solid #ffffff26; padding:4px 6px; text-align:center; }
@@ -643,7 +647,7 @@ input[type="date"].dca__input::-webkit-date-and-time-value {
   color:#c899ff; border-radius:2px; transform:translate(-50%,-50%) rotate(45deg);
   width:10px; height:10px; z-index:2; --pin-row:3;
 }
-#halving-root .halv__scenario-open { color:#b8b8b8; }
+#halving-root .halv__radar .halv__scenario-open { color:#b8b8b8; }
 #halving-root #halv-result { color:var(--halv-amber); font-weight:700; }
 
 @media (min-width:960px) {
@@ -675,7 +679,7 @@ input[type="date"].dca__input::-webkit-date-and-time-value {
 
 @media (max-width:375px) {
   #halving-root .halv__scenarios { grid-template-columns:1fr; }
-  #halving-root .halv__scenarios div { display:flex; align-items:baseline; justify-content:space-between; padding-inline:6px; }
+  #halving-root .halv__scenarios div { display:flex; align-items:center; justify-content:space-between; padding-inline:6px; }
   #halving-root .halv__scenarios div + div { border-left:0; border-top:1px solid #524c43; }
 }
 
