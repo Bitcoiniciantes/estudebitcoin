@@ -137,7 +137,7 @@
   lazyWidget('sif-root', 'assets/js/widgets/sif.js', 'sif');
   lazyWidget('dca-root', 'assets/js/widgets/dca.js?v=99', 'dca');
   lazyWidget('mural-root', 'assets/js/widgets/mural.js', 'mural')
-  lazyWidget('halving-root', 'assets/js/widgets/halving.js?v=4', 'halving');
+  lazyWidget('halving-root', 'assets/js/widgets/halving.js?v=5', 'halving');
   lazyWidget('widget-etf-sosovalue', 'assets/js/widgets/etf.js?v=2', 'etfWidget');
   lazyWidget('costbasis-root', 'assets/js/widgets/costbasis.js?v=9', 'costBasis');
   lazyWidget('nupl-root', 'assets/js/widgets/nupl.js?v=7', 'nupl');

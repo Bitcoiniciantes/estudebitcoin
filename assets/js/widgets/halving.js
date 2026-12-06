@@ -208,8 +208,10 @@
           <div class="halv__temporal-ticks">${[minDays, avgDays, maxDays].map(day =>
             `<span style="left:${temporalPosition(day)}%">${day}d</span>`).join('')}</div>
           <small>${num(Math.max(0, elapsed - avgDays))}d além da média · ${num(Math.max(0, elapsed - maxDays))}d além do máximo</small>`, 'clock')}
-        ${info('Régua de fundos <small>(sobre o topo)</small>', ruler(data) + `<div class="halv__metrics halv__scenarios">${[50, 70, 85].map((v, i) =>
-          `<div>−${v}%<strong class="halv__${['green', 'amber', 'red'][i]}">${usd(data.top.price * (1 - v / 100))}</strong></div>`).join('')}</div>`, 'bars', 'halv__depth')}
+        ${info('Régua de fundos <small>(sobre o topo)</small>', ruler(data) + `<div class="halv__metrics halv__scenarios">${[50, 70, avgDepth].map((depth, i) => {
+          const label = i === 2 ? signedPct(-depth) + ' <small>· Média histórica</small>' : fixedDepth(depth);
+          return `<div><span>${label}</span><strong class="halv__${['green', 'amber', 'red'][i]}">${usd(data.top.price * (1 - depth / 100))}</strong></div>`;
+        }).join('')}</div>`, 'bars', 'halv__depth')}
         ${info('Mínima desde o topo', data.low ? `<p><strong class="halv__large halv__green">${usd(data.low.price)}</strong> · ${dateBR(data.low.date)}</p>
           <p>Queda parcial: <b class="halv__red">${pct(data.partial)}</b> · Recuperação: <b class="halv__green">${pct(data.price == null ? null : change(data.low.price, data.price))}</b></p>
           <small>${recentStatus || 'Binance · desde o dia UTC seguinte ao topo'}</small>` : `<p>${recentStatus || 'Período após o topo sem cobertura diária completa.'}</p>`, 'down')}
