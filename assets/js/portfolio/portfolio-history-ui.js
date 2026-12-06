@@ -6,6 +6,7 @@
   var ui = { open: false, tab: 'wealth', horizon: 'TUDO', granularity: 'daily', history: null, assets: {}, busy: false, xlsxPromise: null, importPreview: [], authHandler: null };
   var seriesVisible = {}, assetRequest = 0;
   var assetFilters = {}, moveFilters = {}, movePage = 0;
+  var graphFilters = {}, graphRequest = 0;
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -62,7 +63,7 @@
     body.appendChild(toolbar);
     var cards = el('div', 'ph-cards'); cards.id = 'ph-cards'; body.appendChild(cards);
     var tabs = el('div', 'ph-tabs'); tabs.setAttribute('role', 'tablist');
-    [['wealth', 'Patrimônio'], ['assets', 'Por ativo'], ['moves', 'Movimentações'], ['records', 'Registros']].forEach(function (x) { var b = el('button', 'ph-tab', x[1]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('data-ph-tab', x[0]); b.setAttribute('aria-selected', x[0] === ui.tab ? 'true' : 'false'); tabs.appendChild(b); });
+    [['wealth', 'Patrimônio'], ['assets', 'Por ativo'], ['moves', 'Movimentações'], ['records', 'Registros'], ['graphs', 'Gráficos']].forEach(function (x) { var b = el('button', 'ph-tab', x[1]); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('data-ph-tab', x[0]); b.setAttribute('aria-selected', x[0] === ui.tab ? 'true' : 'false'); tabs.appendChild(b); });
     body.appendChild(tabs);
     var panel = el('div', 'ph-panel'); panel.id = 'ph-panel'; panel.setAttribute('role', 'tabpanel'); body.appendChild(panel);
     var note = el('p', 'ph-footnote', 'A exportação XLSX é para análise e NÃO é backup restaurável na V1. Use o importador apenas com arquivos próprios.'); body.appendChild(note);
@@ -130,6 +131,7 @@
     if (ui.tab === 'assets') renderAssets();
     if (ui.tab === 'moves') renderMoves();
     if (ui.tab === 'records') renderRecords();
+    if (ui.tab === 'graphs') renderGraphs();
   }
   function renderCards(last) {
     var host = byId('ph-cards'); clear(host);
@@ -362,6 +364,261 @@
       }), [1,2,3,4,5,6,7,8]));
       host.appendChild(el('p','ph-footnote','PM = preço médio de aquisição. A rentabilidade depende também da cotação e das operações.'));
     }).catch(function (err) { if (history === ui.history && request === assetRequest) showError(err); });
+  }
+
+  function graphCard(grid, title, full) {
+    var card = el('section', 'ph-graph-card' + (full ? ' ph-graph-full' : ''));
+    card.appendChild(el('h3', '', title)); grid.appendChild(card); return card;
+  }
+
+  function graphEmpty(card) {
+    card.appendChild(el('p', 'ph-empty', 'Dados insuficientes neste intervalo.'));
+  }
+
+  function graphStats(card, values) {
+    var list = el('dl', 'ph-graph-stats');
+    values.forEach(function (v) {
+      var item = el('div');
+      item.appendChild(el('dt', '', v[0]));
+      item.appendChild(el('dd', v[2], v[1]));
+      list.appendChild(item);
+    });
+    card.appendChild(list);
+  }
+
+  function effectiveGraphMoves() {
+    var all = movements(), fields = ['type', 'ticker', 'date', 'valueUsd', 'quantity', 'price'];
+    var edits = new Map();
+    all.slice().reverse().forEach(function (m) {
+      if (m.type !== 'correcao' || m.deletedAt || !m.targetKey || !m.patch || typeof m.patch !== 'object') return;
+      var patch = edits.get(m.targetKey) || {};
+      fields.forEach(function (key) {
+        if (Object.prototype.hasOwnProperty.call(m.patch, key)) patch[key] = m.patch[key];
+      });
+      edits.set(m.targetKey, patch);
+    });
+    return all.filter(function (m) {
+      return m.type !== 'correcao' && !m.deletedAt && !m.initialMigration && E.countsMovement(m);
+    }).map(function (m) { return Object.assign({}, m, edits.get(m.id)); });
+  }
+
+  function graphPositions(s) {
+    if (!ui.assets[s.id]) {
+      var cache = ui.assets;
+      cache[s.id] = S.loadSnapshotAssets(s.id).catch(function (err) { delete cache[s.id]; throw err; });
+    }
+    return Promise.resolve(ui.assets[s.id]).then(function (assets) {
+      return { recordedAt: s.recordedAt, assets: Object.keys(assets).map(function (key) {
+        return Object.assign({}, assets[key], s.edit && s.edit.assets && s.edit.assets[key]);
+      }) };
+    });
+  }
+
+  function renderGraphs() {
+    var host = byId('ph-panel'), history = ui.history, request = ++graphRequest;
+    var filters = graphFilters, period = filters.period || 'TUDO', now = Date.now();
+    var snaps = activeSnapshots().filter(function (s) {
+      return s.recordedAt <= now && (period === 'TUDO' || s.recordedAt >= now - E.HORIZONS[period]);
+    });
+    clear(host);
+    var choices = el('div', 'ph-filter');
+    ['7D','30D','90D','1A','TUDO'].forEach(function (p) {
+      var b = el('button', p === period ? 'is-active' : '', p);
+      b.type = 'button'; b.setAttribute('aria-pressed', String(p === period));
+      b.addEventListener('click', function () { filters.period = p; renderGraphs(); });
+      choices.appendChild(b);
+    });
+    host.appendChild(choices);
+    if (!snaps.length) { graphEmpty(host); return; }
+    var start = snaps[0].recordedAt, end = snaps[snaps.length - 1].recordedAt;
+    host.appendChild(el('p', 'ph-footnote', 'Intervalo dos registros · ' + minute(start) + ' → ' + minute(end)));
+    var grid = el('div', 'ph-graph-grid'); host.appendChild(grid);
+    var accumulation = graphCard(grid, 'Acumulação por ativo');
+    var averages = graphCard(grid, 'Variação do preço médio');
+    var position = graphCard(grid, 'Evolução da posição individual');
+    var volume = graphCard(grid, 'Volume de compras e vendas');
+    var profit = graphCard(grid, 'Evolução do lucro e prejuízo', true);
+    var moves = effectiveGraphMoves().filter(function (m) { return m.date > start && m.date <= end; });
+    renderGraphProfit(profit, snaps);
+    renderGraphVolume(volume, moves, filters);
+    var loading = el('p', 'ph-footnote', 'Carregando posições históricas…'); position.appendChild(loading);
+    var historical = activeSnapshots().filter(function (s) { return s.recordedAt <= now; });
+    Promise.all(historical.map(graphPositions)).then(function (all) {
+      if (request !== graphRequest || history !== ui.history || ui.tab !== 'graphs') return;
+      loading.remove();
+      var selected = all.filter(function (s) { return s.recordedAt >= start && s.recordedAt <= end; });
+      var rows = E.accumulationTable(selected[0], selected[selected.length - 1], moves);
+      if (selected.length > 1) {
+        renderGraphAccumulation(accumulation, rows);
+        renderGraphAverages(averages, rows);
+      } else { graphEmpty(accumulation); graphEmpty(averages); }
+      var tickers = Array.from(new Set(all.flatMap(function (s) { return s.assets.map(function (a) { return a.ticker; }); }))).sort();
+      if (!tickers.length) { graphEmpty(position); return; }
+      var ticker = tickers.indexOf(filters.ticker) >= 0 ? filters.ticker : tickers.indexOf('BTC') >= 0 ? 'BTC' : tickers[0];
+      position.appendChild(picker('Ativo', tickers.map(function (t) { return [t,t]; }), ticker, function (v) {
+        filters.ticker = v; renderGraphs();
+      }));
+      renderGraphPosition(position, selected, ticker, rows);
+    }).catch(function () {
+      if (request === graphRequest && ui.history === history && ui.tab === 'graphs') loading.textContent = 'Não foi possível carregar as posições históricas.';
+    });
+  }
+
+  function graphRow(card, ticker, label, cls, detail) {
+    var row = el('div', 'ph-graph-row'), head = el('div', 'ph-graph-row-head');
+    row.tabIndex = 0; row.setAttribute('aria-label', detail);
+    head.appendChild(el('strong', '', ticker)); head.appendChild(el('span', cls, label));
+    row.appendChild(head); row.appendChild(el('span', 'ph-graph-row-tip', detail));
+    card.appendChild(row); return row;
+  }
+
+  function renderGraphAccumulation(card, rows) {
+    var changed = rows.filter(function (r) { return r.previousQuantity !== r.currentQuantity; });
+    var comparable = changed.filter(function (r) { return r.accumulationPct != null; }).sort(function (a,b) {
+      return Math.abs(b.accumulationPct) - Math.abs(a.accumulationPct);
+    });
+    var limit = comparable.reduce(function (max,r) { return Math.max(max, Math.abs(r.accumulationPct)); }, 1);
+    if (!changed.length) { graphEmpty(card); return; }
+    if (comparable.length) card.appendChild(el('p', 'ph-footnote', 'Redução ← 0% → Aumento'));
+    comparable.forEach(function (r) {
+      var detail = r.ticker + ' · Inicial ' + number(r.previousQuantity) + ' · Final ' + number(r.currentQuantity) + ' · Diferença ' + number(r.currentQuantity - r.previousQuantity);
+      var row = graphRow(card, r.ticker, pct(r.accumulationPct), tone(r.accumulationPct), detail);
+      var track = el('div', 'ph-diverging'), bar = el('span', r.accumulationPct > 0 ? 'ph-bar-gain' : 'ph-bar-loss');
+      var width = 50 * Math.abs(r.accumulationPct) / limit;
+      bar.style.width = width + '%'; bar.style.left = (r.accumulationPct > 0 ? 50 : 50 - width) + '%';
+      track.appendChild(bar); row.appendChild(track);
+    });
+    changed.filter(function (r) { return r.isNew; }).forEach(function (r) {
+      graphRow(card, r.ticker, 'NOVO', 'ph-cyan', r.ticker + ' · Inicial 0 · Final ' + number(r.currentQuantity) + ' · Diferença ' + number(r.currentQuantity));
+    });
+  }
+
+  function renderGraphAverages(card, rows) {
+    var changed = rows.filter(function (r) { return r.previousAveragePrice !== r.currentAveragePrice; });
+    if (!changed.length) { graphEmpty(card); return; }
+    card.appendChild(el('p', 'ph-footnote', 'Inicial em cinza · Final em ciano · Escala por ativo'));
+    changed.forEach(function (r) {
+      var initial = r.previousAveragePrice > 0 ? r.previousAveragePrice : null;
+      var final = r.closed || r.currentAveragePrice > 0 ? r.currentAveragePrice : null;
+      var delta = initial != null && final != null ? r.averagePriceChangePct : null;
+      var label = money(initial) + ' → ' + money(final) + ' · ' + pct(delta);
+      var row = graphRow(card, r.ticker, label, tone(delta, true), r.ticker + ' · ' + label);
+      var max = Math.max(initial || 0, final || 0);
+      if (!max) return;
+      [initial, final].forEach(function (value, i) {
+        if (value == null) return;
+        var track = el('div','ph-average-track'), bar = el('span', i ? 'ph-bar-current' : 'ph-bar-initial');
+        bar.style.width = (100 * value / max) + '%';
+        track.appendChild(bar); row.appendChild(track);
+      });
+    });
+  }
+
+  function renderGraphPosition(card, sets, ticker, rows) {
+    var row = rows.find(function (r) { return r.ticker === ticker; });
+    if (row) graphStats(card, [
+      ['Quantidade inicial', number(row.previousQuantity)], ['Quantidade final', number(row.currentQuantity)],
+      ['Acumulação', pct(row.accumulationPct), tone(row.accumulationPct)],
+      ['PM inicial', money(row.isNew || row.previousAveragePrice <= 0 ? null : row.previousAveragePrice)],
+      ['PM final', money(row.closed || row.currentAveragePrice > 0 ? row.currentAveragePrice : null)],
+      ['Variação do PM', pct(row.currentAveragePrice <= 0 && !row.closed ? null : row.averagePriceChangePct), tone(row.averagePriceChangePct,true)]
+    ]);
+    var points = sets.map(function (s) {
+      var a = s.assets.find(function (p) { return p.ticker === ticker; });
+      return { date: s.recordedAt, values: [a ? a.quantity : null] };
+    });
+    if (!points.some(function (p) { return Number.isFinite(p.values[0]); })) { graphEmpty(card); return; }
+    if (points.length === 1) { graphEmpty(card); return; }
+    card.appendChild(chart(points, [['Quantidade · ' + ticker, 'ph-cyan']], number, 'Quantidade de ' + ticker, 2 * E.DAY));
+  }
+
+  function renderGraphVolume(card, moves, filters) {
+    var trades = moves.filter(function (m) {
+      return (m.type === 'compra' || m.type === 'venda') && Number.isFinite(m.date) && Number.isFinite(m.valueUsd) && m.valueUsd >= 0;
+    });
+    var granularity = filters.volumeBucket || 'daily';
+    var tickers = Array.from(new Set(trades.map(function (m) { return m.ticker; }).filter(Boolean))).sort();
+    var ticker = tickers.indexOf(filters.volumeTicker) >= 0 ? filters.volumeTicker : '';
+    var controls = el('div','ph-controls');
+    controls.appendChild(picker('Agrupamento', [['daily','Diário'],['weekly','Semanal'],['monthly','Mensal']], granularity, function (v) { filters.volumeBucket = v; renderGraphs(); }));
+    controls.appendChild(picker('Ativo', [['','Todos os ativos']].concat(tickers.map(function (t) { return [t,t]; })), ticker, function (v) { filters.volumeTicker = v; renderGraphs(); }));
+    card.appendChild(controls);
+    var groups = new Map(), bought = 0, sold = 0, count = 0;
+    trades.slice().sort(function (a,b) { return a.date - b.date; }).forEach(function (m) {
+      if (ticker && m.ticker !== ticker) return;
+      var key = E.bucketKey(m.date, granularity);
+      var group = groups.get(key) || { label: key, values: [0,0] };
+      var purchase = m.type === 'compra';
+      group.values[purchase ? 0 : 1] += m.valueUsd; groups.set(key, group);
+      if (purchase) bought += m.valueUsd; else sold += m.valueUsd;
+      count++;
+    });
+    if (!count) { graphEmpty(card); return; }
+    graphStats(card, [['Comprado',money(bought),'ph-positive'],['Vendido',money(sold),'ph-negative'],['Saldo líquido',money(bought - sold),tone(bought - sold)],['Operações',number(count,0)]]);
+    var legend = el('p','ph-footnote');
+    legend.appendChild(el('span','ph-positive','● Compras'));
+    legend.appendChild(document.createTextNode(' · '));
+    legend.appendChild(el('span','ph-negative','● Vendas'));
+    card.appendChild(legend);
+    plotGraphBars(card, Array.from(groups.values()), false);
+  }
+
+  function renderGraphProfit(card, snaps) {
+    var rows = snaps.map(function (s) {
+      var t = s.edit && s.edit.totals || s.totals || {};
+      return {
+        date: s.recordedAt, label: E.dateKey(s.recordedAt), values: [t.profit], totals: t,
+        detail: minute(s.recordedAt) + ' · Patrimônio ' + money(t.current) + ' · Custo ' + money(t.invested) +
+          ' · P/L ' + money(t.profit) + ' · Rentabilidade em aberto ' + pct(t.profitability) + (t.costPartial ? ' · Custo parcial' : '')
+      };
+    }).filter(function (r) { return Number.isFinite(r.values[0]); });
+    if (!rows.length) { graphEmpty(card); return; }
+    var latest = rows[rows.length - 1], t = latest.totals;
+    graphStats(card, [['Último P/L em aberto' + (t.costPartial ? ' · parcial' : ''),money(t.profit),tone(t.profit)],
+      ['Sobre o custo das posições',pct(t.profitability),tone(t.profitability)],['Registro',minute(latest.date)]]);
+    plotGraphBars(card, rows, true);
+  }
+
+  function plotGraphBars(card, rows, signed) {
+    var max = 0, min = 0, width = 560, left = 64, right = 546, top = 15, bottom = 166;
+    rows.forEach(function (r) { r.values.forEach(function (v) { max = Math.max(max,v); min = Math.min(min,v); }); });
+    var approx = (max - min || 1) / 4;
+    var magnitude = Math.pow(10, Math.floor(Math.log10(approx)));
+    var step = magnitude * [1,2,2.5,5,10].find(function (n) { return n * magnitude >= approx; });
+    min = Math.floor(min / step) * step; max = Math.ceil(max / step) * step || (min === 0 ? step : 0);
+    function y(v) { return bottom - (bottom - top) * (v - min) / (max - min); }
+    var svg = svgNode('svg', { viewBox: '0 0 ' + width + ' 194', role: 'group', 'aria-label': signed ? 'P/L em aberto em USD' : 'Compras e vendas em USD' });
+    for (var tick = 0; tick <= Math.round((max - min) / step); tick++) {
+      var value = min + tick * step, py = y(value);
+      svg.appendChild(svgNode('line', { x1:left,x2:right,y1:py,y2:py,class:Math.abs(value) < step * 1e-8 ? 'ph-graph-zero' : 'ph-gridline' }));
+      svg.appendChild(svgNode('text', { x:left-5,y:py+4,'text-anchor':'end' }, Math.abs(value) >= 1000 ? 'US$ ' + number(value / 1000, 1) + 'k' : money(value)));
+    }
+    var area = (right - left) / rows.length, zero = y(0);
+    var span = signed && rows[rows.length - 1].date - rows[0].date;
+    var previousLabel = -Infinity;
+    var tip = el('p','ph-chart-tip','Selecione uma barra para ver os valores.'); tip.setAttribute('aria-live','polite');
+    rows.forEach(function (r,i) {
+      var cx = span ? left + 14 + (r.date - rows[0].date) / span * (right - left - 28) : left + (i + .5) * area;
+      var detail = r.detail || r.label + ' · Compras ' + money(r.values[0]) + ' · Vendas ' + money(r.values[1]);
+      r.values.forEach(function (v,j) {
+        var bar = Math.max(.5, Math.min(24, area * (signed ? .65 : .34)));
+        var rect = svgNode('rect', {
+          x: cx + (signed ? -bar/2 : j === 0 ? -bar : 0), y: Math.min(y(v),zero),
+          width: bar, height: Math.max(1, Math.abs(y(v)-zero)), rx: Math.min(2,bar/3),
+          class: (signed ? v >= 0 : j === 0) ? 'ph-bar-gain' : 'ph-bar-loss',
+          tabindex: 0, 'aria-label': detail
+        });
+        if (signed && i === rows.length - 1) rect.setAttribute('stroke', 'currentColor');
+        rect.appendChild(svgNode('title', {}, detail));
+        ['focus','pointerenter','click'].forEach(function (event) { rect.addEventListener(event, function () { tip.textContent = detail; }); });
+        svg.appendChild(rect);
+      });
+      if (i === rows.length - 1 || cx - previousLabel >= 75 && (span ? right - 14 - cx : area * (rows.length - 1 - i)) >= 75) {
+        svg.appendChild(svgNode('text', { x:cx,y:185,'text-anchor':'middle' }, signed ? r.label.slice(5).split('-').reverse().join('/') : r.label));
+        previousLabel = cx;
+      }
+    });
+    var plot = el('div','ph-graph-bars'); plot.appendChild(svg); card.appendChild(plot); card.appendChild(tip);
   }
 
   function badge(text) { return el('span', 'ph-badge', text); }
@@ -634,7 +891,7 @@
 
   function authChanged() {
     ui.history = null; ui.assets = {}; ui.importPreview = []; ui.open = false;
-    assetFilters = {}; moveFilters = {}; movePage = 0; seriesVisible = {};
+    assetFilters = {}; moveFilters = {}; graphFilters = {}; movePage = 0; seriesVisible = {};
     clear(byId('ph-panel')); clear(byId('ph-cards'));
     byId('ph-last').textContent = 'Última gravação: —';
     var body = byId('ph-body'); if (body) body.hidden = true;
