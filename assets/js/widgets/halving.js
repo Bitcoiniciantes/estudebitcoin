@@ -213,7 +213,7 @@
           const label = i === 2 ? signedPct(-depth) + ' <small>· Média histórica</small>' : fixedDepth(depth);
           const price = data.top.price * (1 - depth / 100);
           const reached = scenarioReached(data.low, price);
-          return `<div><span>${label}<small class="halv__scenario-status ${reached ? 'halv__green' : 'halv__scenario-open'}">${reached == null ? 'Sem dados' : reached ? 'Já atingido' : 'Não atingido'}</small></span>
+          return `<div><span>${label}<small class="halv__scenario-status ${reached ? 'halv__red' : 'halv__scenario-open'}">${reached == null ? 'Sem dados' : reached ? 'Já atingido' : 'Não atingido'}</small></span>
             <strong class="halv__${['green', 'amber', 'red'][i]}">${usd(price)}</strong></div>`;
         }).join('')}</div>`, 'bars', 'halv__depth')}
         ${info('Mínima desde o topo', data.low ? `<p><strong class="halv__large halv__green">${usd(data.low.price)}</strong> · ${dateBR(data.low.date)}</p>
@@ -257,15 +257,21 @@
 
     function renderFunds() {
       const data = market();
-      const scenarios = [50, 60, 70, 75, 80, avgDepth, 85, 90];
+      const scenarios = [
+        { label: fixedDepth(50), price: data.top.price * (1 - 50 / 100) },
+        { label: 'Mínima observada: ' + signedPct(data.partial), price: data.low?.price ?? null },
+        ...[70, 75, 80, avgDepth, 85, 90].sort((a, b) => a - b).map(depth => ({
+          label: depth === avgDepth ? 'Média: ' + signedPct(-depth) : fixedDepth(depth),
+          price: data.top.price * (1 - depth / 100)
+        }))
+      ];
       panel(2).innerHTML = info('Radar de fundos', ruler(data, true) + `
         <div class="halv__table-scroll"><table><thead><tr><th>Queda</th><th>Preço hipotético</th><th>Variação a partir do preço atual</th><th>Mínima observada</th></tr></thead>
-        <tbody>${scenarios.sort((a, b) => a - b).map(depth => {
-          const price = data.top.price * (1 - depth / 100);
-          const reached = scenarioReached(data.low, price);
-          return `<tr><th scope="row">${depth === avgDepth ? 'Média: ' + signedPct(-depth) : fixedDepth(depth)}</th><td>${usd(price)}</td>
-            <td>${signedPct(data.price == null ? null : change(data.price, price))}</td>
-            <td class="${reached ? 'halv__green' : 'halv__scenario-open'}">${reached == null ? 'Sem dados' : reached ? 'Atingido' : 'Ainda em aberto'}</td></tr>`;
+        <tbody>${scenarios.map(({ label, price }) => {
+          const reached = price == null ? null : scenarioReached(data.low, price);
+          return `<tr><th scope="row">${label}</th><td>${usd(price)}</td>
+            <td>${signedPct(data.price == null || price == null ? null : change(data.price, price))}</td>
+            <td class="${reached ? 'halv__red' : 'halv__scenario-open'}">${reached == null ? 'Sem dados' : reached ? 'Atingido' : 'Ainda em aberto'}</td></tr>`;
         }).join('')}</tbody></table></div>
         <div class="halv__slider"><label for="halv-simulate">Simular queda desde o topo</label>
           <input type="range" id="halv-simulate" min="30" max="90" step="any" value="${simulated}">
