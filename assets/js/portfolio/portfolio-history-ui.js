@@ -234,11 +234,11 @@
       min = Math.floor((min - margin) / step) * step;
       max = Math.ceil((max + margin) / step) * step;
       var left = compact ? 35 : 22, right = compact ? 525 : 858;
-      var top = compact ? 22 : 40, bottom = compact ? 120 : 243;
+      var top = compact ? 16 : 40, bottom = compact ? 93 : 243;
       var first = rows[0].date, last = rows[rows.length - 1].date;
       function x(ms) { return left + (right - left) * (ms - first) / (last - first || 1); }
       function y(v) { return bottom - (bottom - top) * (v - min) / (max - min); }
-      var svg = svgNode('svg', { viewBox: compact ? '0 0 560 146' : '0 0 880 280', role: 'group', 'aria-label': caption });
+      var svg = svgNode('svg', { viewBox: compact ? '0 0 560 117' : '0 0 880 280', role: 'group', 'aria-label': caption });
       var gradientId = compact ? 'ph-position-gradient' : caption === 'Patrimônio' ? 'ph-wealth-gradient' : '';
       if (gradientId) {
         var g = svgNode('linearGradient', { id: gradientId, gradientUnits: 'userSpaceOnUse', x1: 0, x2: 0, y1: top, y2: bottom });
@@ -257,7 +257,7 @@
       for (var t = 0; t <= 4; t++) {
         var ms = first + (last - first) * t / 4;
         var date = new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: '2-digit' });
-        svg.appendChild(svgNode('text', { x: x(ms), y: compact ? 139 : 269, 'text-anchor': 'middle' }, date));
+        svg.appendChild(svgNode('text', { x: x(ms), y: compact ? 110 : 269, 'text-anchor': 'middle' }, date));
       }
       series.forEach(function (s, i) {
         if (!active[i]) return;
@@ -601,7 +601,9 @@
   }
 
   function plotGraphBars(card, rows, signed) {
-    var max = 0, min = 0, width = 560, left = 64, right = 546, top = 12, bottom = 112;
+    var width = signed ? Math.max(320, card.clientWidth - 14) : 560;
+    var left = signed ? width * .07 : 64, right = signed ? width * .97 : 546;
+    var max = 0, min = 0, top = 12, bottom = 112;
     rows.forEach(function (r) { r.values.forEach(function (v) { max = Math.max(max,v); min = Math.min(min,v); }); });
     var approx = (max - min || 1) / 4;
     var magnitude = Math.pow(10, Math.floor(Math.log10(approx)));
@@ -612,7 +614,7 @@
     for (var tick = 0; tick <= Math.round((max - min) / step); tick++) {
       var value = min + tick * step, py = y(value);
       svg.appendChild(svgNode('line', { x1:left,x2:right,y1:py,y2:py,class:Math.abs(value) < step * 1e-8 ? 'ph-graph-zero' : 'ph-gridline' }));
-      svg.appendChild(svgNode('text', { x:left-5,y:py+4,'text-anchor':'end' }, Math.abs(value) >= 1000 ? 'US$ ' + number(value / 1000, 1) + 'k' : money(value)));
+      svg.appendChild(svgNode('text', { x:signed ? left + 3 : left - 5,y:py + (signed ? -2 : 4),'text-anchor':signed ? 'start' : 'end' }, Math.abs(value) >= 1000 ? 'US$ ' + number(value / 1000, 1) + 'k' : money(value)));
     }
     var area = (right - left) / rows.length, zero = y(0);
     var span = signed && rows[rows.length - 1].date - rows[0].date;

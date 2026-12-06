@@ -169,3 +169,46 @@
 @media (max-width: 720px) {
   #portfolio-history .ph-graph-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+#portfolio-history { margin-block: 19px; }
+#portfolio-history .ph-shell { padding: 13px; }
+#portfolio-history .ph-head { gap: 14px; line-height: 1.2; }
+#portfolio-history .ph-head h2 { line-height: 1.1; }
+#portfolio-history .ph-kicker { margin-bottom: 1px; font-size: .65rem; }
+#portfolio-history .ph-last, #portfolio-history .ph-status { margin-top: 2px; font-size: .74rem; }
+#portfolio-history .ph-warning { margin-top: 6px; padding: 3px 6px; font-size: .65rem; }
+#portfolio-history .ph-toolbar, #portfolio-history .ph-filter { margin-block: 6px; }
+#portfolio-history .ph-toolbar, #portfolio-history .ph-filter,
+#portfolio-history .ph-actions, #portfolio-history .ph-controls,
+#portfolio-history .ph-chart-legend, #portfolio-history .ph-pagination { gap: 6px; }
+#portfolio-history .ph-btn, #portfolio-history .ph-tab { padding: 7px 10px; }
+#portfolio-history .ph-toolbar .ph-btn, #portfolio-history .ph-filter button { padding: 5px 8px; }
+#portfolio-history .ph-chart-legend button { padding: 3px 7px; }
+#portfolio-history .ph-picker { gap: 2px; font-size: .68rem; }
+#portfolio-history .ph-picker select { padding: 4px; font-size: .75rem; }
+#portfolio-history .ph-cards { gap: 8px; margin-block: 7px; }
+#portfolio-history .ph-cards .ph-card { padding: 5px 8px; line-height: 1.18; }
+#portfolio-history .ph-cards .ph-card strong { margin-block: 3px 1px; }
+#portfolio-history .ph-card span, #portfolio-history .ph-card small { font-size: .65rem; }
+#portfolio-history .ph-tabs { margin: 14px 0 9px; }
+#portfolio-history .ph-panel { min-height: 144px; }
+#portfolio-history .ph-panel h3 { margin: 17px 0 8px; }
+#portfolio-history .ph-mini-grid { gap: 6px; margin-block: 8px; }
+#portfolio-history .ph-chart-wrap { margin-block: 7px; padding: 8px; }
+#portfolio-history .ph-legend, #portfolio-history .ph-footnote, #portfolio-history .ph-empty { font-size: .71rem; }
+#portfolio-history .ph-chart-tip { margin-top: 3px; font-size: .68rem; }
+#portfolio-history .ph-table-wrap { margin-block: 8px 14px; }
+#portfolio-history .ph-table th, #portfolio-history .ph-table td { padding: 5px 6px; }
+#portfolio-history .ph-graph-grid { gap: 6px; }
+#portfolio-history .ph-graph-card { padding: 7px; }
+#portfolio-history .ph-graph-card h3 { margin: 0 0 4px; }
+#portfolio-history .ph-graph-stats { gap: 4px; margin-block: 4px; }
+#portfolio-history .ph-graph-stats dt { font-size: .65rem; }
+#portfolio-history .ph-graph-row { margin-block: 2px; line-height: 1.12; }
+#portfolio-history .ph-diverging, #portfolio-history .ph-average-track { margin-top: 2px; }
+#portfolio-history .ph-graph-comparison { font-size: .69rem; }
+#portfolio-history .ph-graph-hero { margin-block: 2px 4px; }
+#portfolio-history .ph-graph-hero small { font-size: .66rem; }
+#portfolio-history .ph-graph-card .ph-chart-wrap { margin-top: 3px; padding: 0; }
+#portfolio-history .ph-graph-card .ph-footnote { margin-block: 3px; }
+#portfolio-history .ph-graph-full .ph-graph-bars svg { max-height: 135px; }
