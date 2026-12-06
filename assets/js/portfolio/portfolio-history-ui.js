@@ -539,7 +539,7 @@
     S.syncLots(true).then(function (remote) {
       var first = cloneExportView();
       if (first.filter !== 'ALL') throw new Error('Selecione o filtro Todos na carteira original.');
-      if (!first.assets.length && Object.keys(remote || {}).length) throw new Error('Carteira ainda sincronizando.');
+      if (!first.assets.length && Object.keys(remote || {}).length) capture(first, remote, costConfirmed);
       if (!first.assets.length && !root.confirm('Gravar patrimônio US$ 0,00?')) throw new Error('Gravação cancelada.');
       try { capture(first, remote, costConfirmed); } catch (e) { if (e.confirmZero) { costConfirmed = root.confirm('Custo zero confirmado para: ' + e.confirmZero.join(', ') + '?'); if (!costConfirmed) throw new Error('Gravação cancelada.'); capture(first, remote, true); } else throw e; }
       var sameDay = activeSnapshots().filter(function (s) { return s.dateKey === E.dateKey(S.now()); }).pop(), replaced = null;

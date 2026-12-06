@@ -213,7 +213,7 @@
   }
   function closeEnough(a, b) { return finite(a) && finite(b) && Math.abs(a - b) <= 1e-9 + 1e-9 * Math.max(Math.abs(a), Math.abs(b)); }
   function validateView(view, remoteAssets, now) {
-    var errors = [], warnings = [], seen = {}, remote = remoteAssets || {};
+    var errors = [], warnings = [], differences = [], seen = Object.create(null), remote = remoteAssets || {};
     if (!view || view.filter !== 'ALL') errors.push('Selecione o filtro Todos.');
     var rows = view && Array.isArray(view.assets) ? view.assets : [];
     rows.forEach(function (a) {
@@ -221,14 +221,23 @@
       if (!t || seen[t]) errors.push('Ticker vazio ou duplicado.'); seen[t] = true;
       if (a.type !== 'CRYPTO' && a.type !== 'STOCK') errors.push('Tipo inválido: ' + t);
       if (!finite(a.quantity) || a.quantity < 0) errors.push('Quantidade inválida: ' + t);
-      if (!r || !closeEnough(+a.quantity, +r.quantity) || !closeEnough(+a.averagePrice, +r.averagePrice) || a.type !== r.type || !!a.closedAt !== !!r.closedAt) errors.push('Carteira ainda sincronizando: ' + t);
+      var fields = [];
+      if (!r) fields.push('ausente no Firebase');
+      else {
+        if (!closeEnough(a.quantity, r.quantity)) fields.push('quantity');
+        if (!closeEnough(a.averagePrice, r.avgPrice)) fields.push('averagePrice/avgPrice');
+        if (a.type !== String(r.type || '').toUpperCase()) fields.push('type');
+        if (!!a.closedAt !== !!r.closedAt) fields.push('closedAt');
+      }
+      if (fields.length) differences.push(t + ' (' + fields.join(', ') + ')');
       var q = priceQuality(+a.currentPrice, r, now);
       a.priceQuality = q;
       if (a.quantity > 0 && q === 'invalid') errors.push('Preço inválido: ' + t);
       if (a.quantity > 0 && +a.averagePrice <= 0) warnings.push({ type: 'zero_cost', ticker: t });
       if (q === 'stale') warnings.push({ type: 'stale', ticker: t });
     });
-    Object.keys(remote).forEach(function (k) { if (!seen[ticker(k)]) errors.push('Carteira ainda sincronizando: ' + ticker(k)); });
+    Object.keys(remote).forEach(function (k) { if (!seen[ticker(k)]) differences.push(ticker(k) + ' (ausente na visão exportada)'); });
+    if (differences.length) errors.unshift('Carteira divergente do Firebase: ' + differences.join(' · ') + '.');
     return { ok: !errors.length, errors: errors, warnings: warnings, view: view };
   }
   function movementTotals(movements, ti, tf) {
