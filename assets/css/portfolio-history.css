@@ -216,3 +216,6 @@
 #portfolio-history .ph-volume-scroll { max-width: 100%; overflow-x: auto; }
 #portfolio-history .ph-volume-scroll svg { max-width: none; }
 #portfolio-history .ph-volume-scroll svg text { font-size: 10px; }
+#portfolio-history .ph-cards .ph-period-card { padding-block: 3px; line-height: 1.1; }
+#portfolio-history .ph-cards .ph-period-card strong { margin-block: 1px; }
+#portfolio-history .ph-period-card .ph-period-pending { color: var(--ph-yellow); }

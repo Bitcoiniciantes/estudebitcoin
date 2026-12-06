@@ -142,9 +142,37 @@
     var snaps = activeSnapshots(), now = Date.now();
     var perf = E.periodPerformance(snaps, ms, ui.horizon, now);
     var flowsConfirmed = E.periodPerformance(snaps, ms, 'TUDO', now).confirmed;
-    [['Patrimônio registrado', totals.current, money, 'ph-cyan'], ['Custo das posições' + (totals.costPartial ? ' (parcial)' : ''), totals.invested, money, 'ph-yellow'], ['Aportes líquidos externos', last ? external : null, money, '', last ? (flowsConfirmed ? 'Valor registrado' : 'Dados parciais · fluxos sem confirmação completa') : ''], ['P/L em aberto' + (totals.costPartial ? ' (parcial)' : ''), totals.profit, money, tone(totals.profit), pct(totals.profitability)], ['P/L realizado' + (realized.partial ? ' (parcial)' : ''), realized.value, money, tone(realized.value)], ['Retorno do período', perf.returnPct, pct, tone(perf.returnPct), perf.variation != null && perf.returnPct == null ? 'Variação bruta: ' + money(perf.variation) : '']].forEach(function (c) {
+    [['Patrimônio registrado', totals.current, money, 'ph-cyan'], ['Custo das posições' + (totals.costPartial ? ' (parcial)' : ''), totals.invested, money, 'ph-yellow'], ['Aportes líquidos externos', last ? external : null, money, '', last ? (flowsConfirmed ? 'Valor registrado' : 'Dados parciais · fluxos sem confirmação completa') : ''], ['P/L em aberto' + (totals.costPartial ? ' (parcial)' : ''), totals.profit, money, tone(totals.profit), pct(totals.profitability)], ['P/L realizado' + (realized.partial ? ' (parcial)' : ''), realized.value, money, tone(realized.value)]].forEach(function (c) {
       var card = el('article', 'ph-card'); card.appendChild(el('span', '', c[0])); card.appendChild(el('strong', c[3], c[2](c[1]))); if (c[4]) card.appendChild(el('small', '', c[4])); host.appendChild(card);
     });
+    host.appendChild(periodCard(perf, snaps));
+  }
+
+  function periodCard(perf, snaps) {
+    var card = el('article', 'ph-card ph-period-card');
+    card.appendChild(el('span', '', 'Desempenho do período'));
+    if (!perf.ok) {
+      card.appendChild(el('strong', 'ph-muted', '—'));
+      card.appendChild(el('small', '', 'Histórico insuficiente'));
+      return card;
+    }
+
+    var start = snaps.find(function (s) { return s.recordedAt === perf.start; });
+    var opening = start && (start.edit && start.edit.totals || start.totals);
+    var gross = opening && opening.current > 0 ? perf.variation / opening.current * 100 : null;
+    var adjusted = Number.isFinite(perf.returnPct);
+    var value = adjusted ? perf.returnPct : gross == null ? perf.variation : gross;
+    var display = adjusted || gross != null ? pct(value) : money(value);
+    var arrow = value > 0 ? '↑ ' : value < 0 ? '↓ ' : '';
+    card.title = interval(perf);
+    card.appendChild(el('strong', tone(value), arrow + display));
+    if (!adjusted && gross != null) card.appendChild(el('small', '', money(perf.variation)));
+    card.appendChild(el('small', '', adjusted ? 'Retorno ajustado' : 'Variação patrimonial bruta'));
+    if (!adjusted) {
+      var note = !perf.confirmed ? 'Retorno ajustado: a confirmar' : 'Retorno ajustado: indisponível';
+      card.appendChild(el('small', 'ph-period-pending', note));
+    }
+    return card;
   }
 
   function buttonGroup(items, active, action) {
