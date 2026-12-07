@@ -11,6 +11,7 @@
   const TOUCH_INSPECT_MS = 180;
   const CANDLE_PULSE_MS = 10;
   const CANDLE_PULSE_INTERVAL_MS = 55;
+  const VISUAL_PULSE_MS = 110;
   const ALERT_PULSE_GUARD_MS = 250;
 
   function summarize(candles) {
@@ -95,6 +96,7 @@
     let width, height, plot, dataWidth, bottom, currentRange, gesture, hover, selected, manual;
     let touchProbe = null;
     let inspectTimer = null;
+    let visualPulseTimer = null;
     let pendingFrame = null;
     let nextHapticAt = 0;
     const mobilePointer = root.matchMedia?.('(hover: none) and (pointer: coarse)');
@@ -210,7 +212,13 @@
       const priceY = pointerPrice != null && pointerPrice >= low && pointerPrice <= high ? y(pointerPrice) : null;
       if (usePinned || inside) {
         ctx.setLineDash([4, 4]);
-        line(x(index), 0, x(index), bottom, color('muted'));
+        if (touchProbe && visualPulseTimer != null) {
+          ctx.setLineDash([]);
+          ctx.lineWidth = 2;
+          line(x(index), 0, x(index), bottom, color('accent'));
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+        } else line(x(index), 0, x(index), bottom, color('muted'));
         if (priceY != null) line(0, priceY, plot, priceY, color('muted'));
         ctx.setLineDash([]);
       }
@@ -283,7 +291,9 @@
     }
     function clearInspect() {
       if (inspectTimer != null) root.clearTimeout(inspectTimer);
+      if (visualPulseTimer != null) root.clearTimeout(visualPulseTimer);
       inspectTimer = null;
+      visualPulseTimer = null;
       touchProbe = null;
     }
     function inspectAt(p) {
@@ -301,10 +311,14 @@
       if (time == null || time === gesture.inspectedTime) return;
       gesture.inspectedTime = time;
       const now = Date.now();
-      if (!mobilePointer?.matches || typeof root.navigator?.vibrate !== 'function' ||
-          root.navigator.userActivation?.hasBeenActive === false || now < nextHapticAt) return;
+      if (!mobilePointer?.matches || now < nextHapticAt) return;
       nextHapticAt = now + CANDLE_PULSE_INTERVAL_MS;
-      root.navigator.vibrate(CANDLE_PULSE_MS);
+      if (root.navigator?.userActivation?.hasBeenActive !== false && root.navigator?.vibrate?.(CANDLE_PULSE_MS)) return;
+      if (visualPulseTimer != null) root.clearTimeout(visualPulseTimer);
+      visualPulseTimer = root.setTimeout(() => {
+        visualPulseTimer = null;
+        drawOnFrame();
+      }, VISUAL_PULSE_MS);
     }
     const geometry = () => {
       const [a, b] = points.values();

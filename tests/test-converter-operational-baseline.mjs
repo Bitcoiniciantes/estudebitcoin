@@ -521,6 +521,30 @@ test('vibração curta só na troca de candle por toque e dá prioridade ao alar
   assert.deepEqual(h.vibration, [10, 10, 200, 10]);
 });
 
+test('mobile sem vibração recebe pulso de 110 ms só na mira ao trocar de candle', async () => {
+  const h = setup({ chart: 'v2', width: 390, mobile: true });
+  delete h.context.navigator.vibrate;
+  await settle();
+  const canvas = h.get('preev-canvas');
+  const pointer = (type, x) => h.emit(canvas, type, {
+    pointerId: 1, pointerType: 'touch', clientX: x, clientY: 100, button: 0
+  });
+  const solidCrosshair = () => h.drawingCalls.some(([op, dash], i, calls) =>
+    op === 'setLineDash' && dash.length === 0 && calls[i - 1]?.[0] === 'setLineDash' &&
+    calls[i - 1][1].join() === '4,4');
+  const before = operational(h);
+  pointer('pointerdown', 100);
+  h.fireTimeouts(180);
+  h.drawingCalls.length = 0;
+  pointer('pointermove', 125);
+  assert.equal(solidCrosshair(), true);
+  h.drawingCalls.length = 0;
+  h.fireTimeouts(110);
+  assert.equal(solidCrosshair(), false);
+  pointer('pointerup', 125);
+  assert.deepEqual(operational(h), before);
+});
+
 test('o botão S/R do V2 alterna os níveis originais sem mudar a escala Auto', async () => {
   const h = setup({ chart: 'v2' });
   await settle();
