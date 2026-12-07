@@ -410,7 +410,9 @@ test('toque mantém o candle e o preço do nível e só arrasta a partir de 10 p
   pointer('pointerup', 107);
   pointer('pointerleave', 107);
   assert.notEqual(readout(), latest);
-  assert.ok(readout().includes('O ' + selectedCandle.open.toFixed(2).replace('.', ',')));
+  assert.ok(readout().includes('H ' + selectedCandle.high.toFixed(2).replace('.', ',')));
+  assert.ok(readout().includes('L ' + selectedCandle.low.toFixed(2).replace('.', ',')));
+  assert.doesNotMatch(readout(), / · [OC] /);
   assert.equal(h.get('preev-v2-change').textContent, stats);
   assert.ok(h.drawingCalls.some(([op, text, , , , font]) => op === 'fillText' && text === label && font === '600 11px system-ui'));
   pointer('pointerdown', 100);

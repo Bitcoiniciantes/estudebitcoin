@@ -222,8 +222,9 @@
       }
       const c = visible[index];
       const timestamp = intraday ? date.format(c.time) + ' ' + hour.format(c.time) : dateFormat.format(c.time);
-      const prices = ['open', 'high', 'low', 'close'].map(key => formatPrice(c[key], currency));
-      const readoutText = [timestamp, ...prices.map((price, i) => 'OHLC'[i] + ' ' + price), currency].join('  ·  ');
+      const highLabel = formatPrice(c.high, currency);
+      const lowPrice = formatPrice(c.low, currency);
+      const readoutText = [timestamp, 'H ' + highLabel, 'L ' + lowPrice, currency].join('  ·  ');
       if (readoutText !== lastReadout) {
         lastReadout = readoutText;
         if (readoutDocument) {
@@ -237,8 +238,8 @@
           const lowLabel = readoutDocument.createElement('strong');
           lowLabel.textContent = 'L';
           readout.replaceChildren(
-            timestamp + '  ·  O ' + prices[0] + '  ·  H ', value(prices[1], 'up'),
-            '  ·  ', lowLabel, ' ', value(prices[2], 'down', true), '  ·  C ' + prices[3] + '  ·  ' + currency
+            timestamp + '  ·  H ', value(highLabel, 'up'),
+            '  ·  ', lowLabel, ' ', value(lowPrice, 'down', true), '  ·  ' + currency
           );
         } else {
           readout.textContent = readoutText;
