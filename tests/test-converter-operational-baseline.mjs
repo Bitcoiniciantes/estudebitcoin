@@ -1,0 +1,585 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = file => readFileSync(new URL('../assets/js/' + file, import.meta.url), 'utf8');
+const timeframes = { '15M': '15m', '1H': '1h', '1D': '1d', '1W': '1w', '1M': '1M', '1Y': '1M' };
+const steps = { '15m': 900000, '1h': 3600000, '1d': 86400000, '1w': 604800000 };
+const start = Date.UTC(2015, 0, 1);
+const fixture = (n, interval, base = 100) => Array.from({ length: n }, (_, i) =>
+  [interval === '1M' ? Date.UTC(2015, i, 1) : start + i * steps[interval],
+    base + i, base + i + 5, base + i - 3, base + i + 2]);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const plain = x => JSON.parse(JSON.stringify(x));
+
+function events() {
+  const handlers = new Map();
+  return {
+    addEventListener(name, fn) { handlers.set(name, [...handlers.get(name) ?? [], fn]); },
+    removeEventListener(name, fn) { handlers.set(name, (handlers.get(name) ?? []).filter(f => f !== fn)); },
+    dispatchEvent(event) { for (const fn of handlers.get(event.type) ?? []) fn(event); }
+  };
+}
+
+function setup({ chart = 'v1', intercept, markers = [], width = 600 } = {}) {
+  const requests = [], sockets = [], vibration = [], alerts = [], drawingCalls = [], warnings = [];
+  const drawings = new Map();
+  if (markers.length) drawings.set('estudebitcoin:markers:pair:BTC:USD', JSON.stringify(markers));
+  const canvasContext = new Proxy({}, { get(target, key) {
+    return target[key] ?? (key === 'measureText' ? () => ({ width: 40 })
+      : /Gradient$/.test(key) ? () => ({ addColorStop() {} })
+        : (...args) => drawingCalls.push([key, ...args, ...(key === 'fillText' ? [target.font] : [])]));
+  } });
+  const element = (dataset = {}) => ({
+    ...events(), dataset, style: {}, value: '1', textContent: '', clientWidth: 600, clientHeight: 300,
+    offsetWidth: 600, offsetHeight: 300, classList: { add() {}, remove() {}, toggle() {} },
+    setAttribute() {}, appendChild() {}, insertBefore() {}, querySelector() { return null; },
+    getContext: () => canvasContext, getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 300 })
+  });
+  const elements = new Map();
+  const buttons = Object.fromEntries(Object.keys(timeframes).map(tf => [tf, element({ tf })]));
+  const tools = Object.fromEntries(['line', 'ray', 'text', 'adjust', 'erase'].map(drawTool => [drawTool, element({ drawTool })]));
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  const canvas = get('preev-canvas');
+  canvas.clientWidth = width;
+  canvas.setPointerCapture = () => {};
+  const wrap = element();
+  wrap.querySelector = selector => selector === 'canvas' ? canvas : get(selector);
+  const modes = Object.fromEntries(['line', 'candles'].map(chartType => [chartType, element({ chartType })]));
+  const document = {
+    ...events(), readyState: 'loading', getElementById: get, createElement: () => element(),
+    querySelector: selector => selector === '.preev__chart-wrap' ? wrap : null,
+    querySelectorAll: selector => selector === '.preev__tf-btn' ? Object.values(buttons)
+      : selector === '[data-draw-tool]' ? Object.values(tools)
+        : selector === '[data-chart-type]' ? Object.values(modes) : []
+  };
+  class Socket {
+    static OPEN = 1;
+    static CONNECTING = 0;
+    constructor(url) { Object.assign(this, events(), { url, readyState: Socket.OPEN }); sockets.push(this); }
+    close() { this.readyState = 3; this.dispatchEvent({ type: 'close' }); }
+    sendCandle(symbol, [t, o, h, l, c]) {
+      this.dispatchEvent({ type: 'message', data: JSON.stringify({ s: symbol, k: { t, o, h, l, c } }) });
+    }
+  }
+  let now = Date.UTC(2026, 0, 1);
+  const context = vm.createContext({
+    ...events(), document, URL, URLSearchParams, AbortController, WebSocket: Socket, devicePixelRatio: 1,
+    location: { search: chart ? '?chart=' + chart : '' },
+    ResizeObserver: class { observe() {} },
+    getComputedStyle: () => ({ getPropertyValue: () => '#123' }),
+    prompt: () => '  nível de teste  ',
+    Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } },
+    console: { log() {}, warn: (...args) => warnings.push(args), error: (...args) => warnings.push(args) },
+    CustomEvent: class { constructor(type, options) { Object.assign(this, { type }, options); } },
+    navigator: { vibrate: duration => vibration.push(duration) },
+    setTimeout: () => 1, setInterval: () => 1, clearTimeout() {}, clearInterval() {},
+    localStorage: { getItem: key => drawings.get(key), setItem: (key, value) => drawings.set(key, value) },
+    fetch: async (url, options) => {
+      const u = new URL(url);
+      requests.push(u);
+      const data = u.pathname.endsWith('/klines')
+        ? fixture(Number(u.searchParams.get('limit')), u.searchParams.get('interval'), u.searchParams.get('symbol') === 'ETHUSDT' ? 200 : 100)
+        : u.pathname.endsWith('/ticker/price') ? { price: 160 }
+          : u.pathname === '/api/candles' ? { candles: fixture(150, u.searchParams.get('period') === '1M' ? '1M' : '1d')
+            .map(([time, open, high, low, close]) => ({ time, open, high, low, close })) }
+            : { updatedAt: 0, markers: [] };
+      return intercept?.(u, options, data) ?? { ok: true, json: async () => data };
+    }
+  });
+  context.window = context;
+  vm.runInContext(source('utils.js'), context);
+  vm.runInContext(source('services/alertEngine.js'), context);
+  vm.runInContext(source('chart/dynamicSR.js'), context);
+  vm.runInContext(source('chart/converter-chart-view.js'), context);
+  // Observe closure state in the VM only. The production source on disk is untouched.
+  const converter = source('conversor.js');
+  const end = converter.lastIndexOf('});');
+  vm.runInContext(converter.slice(0, end) + 'window.readBaseline = () => ({ candlesHistory, markerLines }); window.isV2 = () => !!visualChart; window.readVisual = () => visualCandles;\n' + converter.slice(end), context);
+  context.addEventListener('PriceAlertTriggered', e => alerts.push(plain(e.detail)));
+  document.dispatchEvent({ type: 'DOMContentLoaded' });
+  const emit = (target, type, extra = {}) => target.dispatchEvent({ type, target, ...extra });
+  return {
+    requests, sockets, context, get, alerts, vibration, drawings, drawingCalls, warnings,
+    advance: ms => { now += ms; },
+    tf: tf => emit(buttons[tf], 'click'),
+    mode: mode => emit(modes[mode], 'click'),
+    asset: detail => emit(context, 'estudebitcoin:load-asset', { detail }),
+    tool: tool => emit(tools[tool], 'click'),
+    click: (x, y, type = 'mouseup') => emit(get('preev-canvas'), type, { clientX: x, clientY: y }),
+    emit,
+    state: () => plain(context.readBaseline()),
+    stats: () => ['high', 'low', 'change'].map(name => get('preev-' + name).textContent)
+  };
+}
+
+for (const [tf, interval] of Object.entries(timeframes)) test('consulta, S/R e estatísticas de ' + tf, async () => {
+  const h = setup();
+  await settle();
+  h.tf(tf);
+  await settle();
+  const request = h.requests.filter(u => u.pathname.endsWith('/klines')).at(-1);
+  assert.equal(request.searchParams.get('interval'), interval);
+  assert.equal(request.searchParams.get('limit'), tf === '1Y' ? '120' : '60');
+  const levels = h.context.DynamicSR.getLevels();
+  assert.equal(levels.timeframe, tf);
+  assert.deepEqual([levels.support, levels.resistance], tf === '1Y' ? [97, 212] : [136, 163]);
+  assert.equal(h.state().candlesHistory.length, tf === '1Y' ? 10 : 60);
+  assert.deepEqual(h.stats(), tf === '1Y'
+    ? ['↑ $ 224,00', '↓ $ 97,00', '▲ 121.00%']
+    : ['↑ $ 164,00', '↓ $ 97,00', '▲ 61.00%']);
+  assert.deepEqual(h.warnings, []);
+});
+
+test('WebSocket troca ativo e timeframe, descarta mensagens antigas e mantém a janela operacional', async () => {
+  const h = setup();
+  await settle();
+  const old = h.sockets.at(-1);
+  h.asset({ symbol: 'ETH', pair: 'ETHUSDT' });
+  await settle();
+  h.tf('15M');
+  await settle();
+  const socket = h.sockets.at(-1);
+  assert.match(socket.url, /ethusdt@kline_15m$/);
+  assert.equal(old.readyState, 3);
+  const before = h.state();
+  old.sendCandle('BTCUSDT', [start, 200, 300, 190, 290]);
+  socket.sendCandle('BTCUSDT', [start, 200, 300, 190, 290]);
+  assert.deepEqual(h.state(), before);
+  const last = before.candlesHistory.at(-1);
+  socket.sendCandle('ETHUSDT', [last.time, 260, 300, 250, 280]);
+  assert.equal(h.state().candlesHistory.at(-1).close, 280);
+  assert.equal(h.state().candlesHistory[0].open, 200);
+  socket.sendCandle('ETHUSDT', [last.time + 900000, 280, 302, 270, 300]);
+  assert.equal(h.state().candlesHistory.length, 60);
+  assert.equal(h.state().candlesHistory[0].open, 201);
+  assert.deepEqual(h.stats(), ['↑ $ 302,00', '↓ $ 198,00', '▲ 49.25%']);
+});
+
+test('anual agrega abertura, extremos e fechamento e atualiza por ano UTC', async () => {
+  const h = setup();
+  await settle();
+  h.tf('1Y');
+  await settle();
+  const socket = h.sockets.at(-1);
+  assert.match(socket.url, /@kline_1M$/);
+  const symbol = h.requests.filter(u => u.pathname.endsWith('/klines')).at(-1).searchParams.get('symbol');
+  assert.deepEqual(h.state().candlesHistory[0], { time: start, open: 100, high: 116, low: 97, close: 113 });
+  socket.sendCandle(symbol, [Date.UTC(2024, 11, 1), 219, 240, 200, 232]);
+  assert.deepEqual(h.state().candlesHistory.at(-1), { time: Date.UTC(2024, 0, 1), open: 208, high: 240, low: 200, close: 232 });
+  for (const year of [2025, 2026, 2027]) socket.sendCandle(symbol, [Date.UTC(year, 1, 1), 232, 245, 220, 240]);
+  assert.equal(h.state().candlesHistory.length, 12);
+  assert.equal(h.state().candlesHistory[0].time, Date.UTC(2016, 0, 1));
+});
+
+test('B3 conserva 130 candles, desativa S/R e consulta meses no anual', async () => {
+  const h = setup();
+  await settle();
+  h.asset({ kind: 'stock', symbol: 'PETR4' });
+  await settle();
+  assert.equal(h.context.DynamicSR.isActive(), false);
+  assert.equal(h.state().candlesHistory.length, 130);
+  assert.equal(h.state().candlesHistory[0].open, 120);
+  h.tf('1Y');
+  await settle();
+  assert.equal(h.requests.at(-1).searchParams.get('period'), '1M');
+  assert.equal(h.state().candlesHistory.length, 13);
+  assert.deepEqual(h.state().candlesHistory.at(-1), {
+    time: Date.UTC(2027, 0, 1), open: 244, high: 254, low: 241, close: 251
+  });
+  // The current operational converter formats the stock stats with a dollar prefix.
+  assert.deepEqual(h.stats(), ['↑ $ 254,00', '↓ $ 97,00', '▲ 151.00%']);
+});
+
+test('autoridade GRAPH, dedup, crossover, cooldown e rearme têm sequência exata', async () => {
+  const h = setup();
+  await settle();
+  const engine = h.context.AlertEngine;
+  engine.setAlertLevels(' solusdt ', 90, 110, { source: 'TICKER' });
+  assert.equal(engine.hasUserDefinedLevels('SOL'), false);
+  engine.setAlertLevels('SOL', 90, 110, { source: 'GRAPH' });
+  assert.equal(engine.hasUserDefinedLevels('SOLUSDT'), true);
+  const tick = price => engine.onPriceUpdate('SOL', price);
+  tick(100);
+  engine.setAlertLevels('SOL', 90.001, 110.001, { source: 'GRAPH' });
+  for (const price of [110, 110, 109.99, 110, 90, 90, 100]) tick(price);
+  h.advance(119999);
+  tick(110); tick(100);
+  h.advance(1);
+  tick(110); tick(90);
+  assert.deepEqual(h.alerts, [
+    { symbol: 'SOL', direction: 'resistance', price: 110, level: 110 },
+    { symbol: 'SOL', direction: 'support', price: 90, level: 90 },
+    { symbol: 'SOL', direction: 'resistance', price: 110, level: 110 },
+    { symbol: 'SOL', direction: 'support', price: 90, level: 90 }
+  ]);
+  assert.deepEqual(h.vibration, [200, 200, 200, 200]);
+});
+
+test('desenhos legados preservam schema, duas coordenadas do raio e isolamento por ativo', async () => {
+  const h = setup();
+  await settle();
+  h.tool('line'); h.click(130, 150, 'touchend'); h.click(130, 150);
+  assert.equal(h.state().markerLines.length, 1, 'mouseup sintético é deduplicado');
+  h.advance(750);
+  h.tool('ray'); h.click(136, 160); h.click(272, 120);
+  h.tool('text'); h.click(340, 100);
+  const saved = h.state().markerLines;
+  assert.deepEqual(saved.map(m => m.type), ['line', 'ray', 'text']);
+  assert.deepEqual([saved[1].x, saved[1].endX, saved[2].text], [.25, .5, 'nível de teste']);
+  assert.ok(h.drawingCalls.some(([op, text]) => op === 'fillText' && text === 'nível de teste'));
+  h.tf('1H');
+  await settle();
+  assert.deepEqual(h.state().markerLines, saved);
+  h.asset({ symbol: 'ETH' });
+  await settle();
+  assert.deepEqual(h.state().markerLines, []);
+  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:pair:BTC:USD')), saved);
+});
+
+test('atualização real do Ticker respeita GRAPH e configura ativos sem níveis do gráfico', async () => {
+  const h = setup();
+  await settle();
+  const engine = h.context.AlertEngine;
+  const btc = plain(engine.getLevels('BTC'));
+  assert.equal(btc.source, 'GRAPH');
+  const ticker = source('ticker-widget.js');
+  const first = ticker.indexOf('  function fetchCrypto()');
+  const last = ticker.indexOf('  function cryptoRsiWilder(', first);
+  assert.ok(first >= 0 && last > first);
+  Object.assign(h.context, {
+    activeWindow: '24h', KLINE_CFG: { '24h': { interval: '1h', limit: 25 } },
+    CRYPTO: [['BTC', 'BTCUSDT', 'USD'], ['ETH', 'ETHUSDT', 'USD']],
+    CRYPTO_NAMES: {}, quoteData: {}, liveVolume: {}
+  });
+  await vm.runInContext(ticker.slice(first, last) + '\nfetchCrypto()', h.context);
+  assert.deepEqual(plain(engine.getLevels('BTC')), btc);
+  const eth = engine.getLevels('ETH');
+  assert.deepEqual([eth.source, eth.timeframe, eth.support, eth.resistance], ['TICKER', '1h', 201, 228]);
+});
+
+const legacyMarkers = [
+  { type: 'line', price: 142 },
+  { type: 'ray', price: 142, x: .24, endX: .49, endPrice: 150 },
+  { type: 'text', price: 144, x: .3, text: 'Marcador legado' }
+];
+
+function operational(h) {
+  const snapshot = {
+    ...h.state(),
+    stats: h.stats(),
+    levels: h.context.DynamicSR.getLevels(),
+    alerts: h.alerts,
+    persisted: [...h.drawings],
+    conversion: ['left', 'right'].map(side => h.get('preev-' + side + '-input').value),
+    vibration: h.vibration,
+    requests: h.requests.filter(url => url.searchParams.get('limit') !== '300').map(url => url.href),
+    sockets: h.sockets.map(socket => [socket.url, socket.readyState])
+  };
+  return plain(snapshot);
+}
+
+test('V2 é o padrão e chart=v1 seleciona o gráfico legado', async () => {
+  for (const chart of [null, 'v1', 'v3', 'v2']) {
+    const h = setup({ chart });
+    await settle();
+    assert.equal(h.context.isV2(), chart !== 'v1');
+    assert.deepEqual(h.warnings, []);
+  }
+});
+
+test('V1 e V2 são equivalentes nos seis timeframes, mercados, conversão e sequência de alertas', async () => {
+  const v1 = setup({ chart: 'v1', markers: legacyMarkers });
+  const v2 = setup({ chart: 'v2', markers: legacyMarkers });
+  const both = [v1, v2];
+  await settle();
+  assert.deepEqual(operational(v2), operational(v1));
+  assert.deepEqual(v2.state().markerLines, legacyMarkers);
+  for (const tf of Object.keys(timeframes)) {
+    for (const h of both) h.tf(tf);
+    await settle();
+    assert.deepEqual(operational(v2), operational(v1), tf);
+    for (const h of both) {
+      const last = h.state().candlesHistory.at(-1);
+      const time = tf === '1Y' ? Date.UTC(2024, 11, 1) : last.time;
+      h.sockets.at(-1).sendCandle('BTCUSDT', [time, last.open, last.high + 2, last.low, last.close + 1]);
+      assert.equal(h.state().candlesHistory.at(-1).close, last.close + 1);
+    }
+    assert.deepEqual(operational(v2), operational(v1), tf + ' após WebSocket');
+  }
+  for (const h of both) {
+    h.mode('line'); h.mode('candles');
+    const sr = h.context.DynamicSR.getLevels();
+    for (const price of [sr.support + 1, sr.resistance, sr.support, sr.support + 1, sr.support]) {
+      h.context.AlertEngine.onPriceUpdate('BTC', price);
+    }
+    assert.equal(h.alerts.length, 2);
+    assert.equal(h.drawings.get('estudebitcoin:markers:pair:BTC:USD'), JSON.stringify(legacyMarkers));
+    assert.ok(h.drawingCalls.some(([op, text]) => op === 'fillText' && text === 'Marcador legado'));
+    const input = h.get('preev-right-input');
+    input.value = '320';
+    h.emit(input, 'input');
+  }
+  assert.deepEqual(operational(v2), operational(v1));
+  for (const asset of [
+    { symbol: 'ETH', pair: 'ETHUSDT', kind: 'crypto' },
+    { symbol: 'AAPL', kind: 'stock' },
+    { symbol: 'PETR4.SA', kind: 'stock' }
+  ]) {
+    for (const h of both) { h.asset(asset); h.tf('1D'); }
+    await settle();
+    assert.deepEqual(operational(v2), operational(v1), asset.symbol);
+  }
+  for (const h of both) assert.deepEqual(h.warnings, []);
+});
+
+test('gestos de V2 redesenham sem alterar S/R, conversão, desenhos ou alarmes', async () => {
+  const h = setup({ chart: 'v2', markers: legacyMarkers });
+  await settle();
+  const before = operational(h);
+  const engine = h.context.AlertEngine;
+  const dynamic = h.context.DynamicSR;
+  const calls = [];
+  for (const [target, method] of [[dynamic, 'recalculate'], [dynamic, 'activate'],
+    [engine, 'onPriceUpdate'], [engine, 'setAlertLevels'], [engine, 'trigger']]) {
+    const original = target[method];
+    target[method] = function (...args) { calls.push(method); return original.apply(this, args); };
+  }
+  const canvas = h.get('preev-canvas');
+  const pointer = (name, id, x, y) => h.emit(canvas, name, { pointerId: id, clientX: x, clientY: y, button: 0 });
+  pointer('pointermove', 1, 150, 100);
+  const initialReadout = h.get('[data-ohlc]').textContent;
+  h.emit(canvas, 'wheel', { clientX: 180, clientY: 100, deltaY: -150, preventDefault() {} });
+  pointer('pointerdown', 1, 120, 100);
+  pointer('pointerdown', 2, 220, 100);
+  pointer('pointermove', 2, 300, 100);
+  pointer('pointerup', 2, 300, 100);
+  pointer('pointermove', 1, 250, 100);
+  pointer('pointerup', 1, 250, 100);
+  assert.notEqual(h.get('[data-ohlc]').textContent, initialReadout);
+  pointer('pointerdown', 3, 580, 110);
+  pointer('pointermove', 3, 580, 165);
+  pointer('pointerup', 3, 580, 165);
+  assert.equal(h.get('[data-scale]').value, 'manual');
+  h.get('[data-scale]').value = 'auto';
+  h.emit(h.get('[data-scale]'), 'change');
+  h.emit(h.get('[data-now]'), 'click');
+  h.mode('line');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(operational(h), before);
+});
+
+test('o botão S/R do V2 alterna os níveis originais sem mudar a escala Auto', async () => {
+  const h = setup({ chart: 'v2' });
+  await settle();
+  const dynamic = h.context.DynamicSR;
+  const levels = plain(dynamic.getLevels());
+  const button = h.get('preev-sr-toggle');
+  h.emit(button, 'click');
+  assert.equal(dynamic.isActive(), false);
+  h.emit(button, 'click');
+  assert.equal(dynamic.isActive(), true);
+  assert.deepEqual(plain(dynamic.getLevels()), levels);
+  assert.equal(h.get('[data-scale]').value, 'auto');
+  assert.deepEqual(h.alerts, []);
+});
+
+test('rótulos de S/R usam 14 px somente no V2, sem mudar os níveis', async () => {
+  const v1 = setup({ chart: 'v1' });
+  const v2 = setup({ chart: 'v2' });
+  await settle();
+  for (const [h, size] of [[v1, '10px'], [v2, '14px']]) {
+    for (const direction of ['S ', 'R ']) {
+      const label = h.drawingCalls.find(([op, text]) => op === 'fillText' && String(text).startsWith(direction));
+      assert.ok(label, 'rótulo ' + direction);
+      assert.match(label.at(-1), new RegExp('\\b' + size + '\\b'));
+    }
+  }
+  assert.deepEqual(plain(v2.context.DynamicSR.getLevels()), plain(v1.context.DynamicSR.getLevels()));
+});
+
+test('V2 mantém os formatos legados ao criar, ajustar e apagar desenhos', async () => {
+  const h = setup({ chart: 'v2' });
+  await settle();
+  h.tool('ray'); h.click(136, 120); h.click(272, 100);
+  h.tool('text'); h.click(340, 80);
+  const [ray, text] = h.state().markerLines;
+  assert.deepEqual([ray.type, ray.x, ray.endX, text.type, text.text],
+    ['ray', .25, .5, 'text', 'nível de teste']);
+  h.tool('adjust'); h.click(136, 120); h.click(102, 130);
+  assert.equal(h.state().markerLines[0].x, .1875);
+  assert.equal(h.state().markerLines[0].endX, .5);
+  h.tool('erase'); h.click(345, 80);
+  assert.deepEqual(h.state().markerLines.map(marker => marker.type), ['ray']);
+  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:pair:BTC:USD')), h.state().markerLines);
+});
+
+for (const chart of ['v1', 'v2']) test(chart + ' rejeita HTTP atrasado e sockets anteriores em A → B → A', async () => {
+  let delay = false;
+  const pending = [];
+  const h = setup({ chart, intercept(url, options) {
+    if (!delay || !/\/klines$|\/ticker\/price$|\/api\/candles$/.test(url.pathname)) return;
+    return { ok: true, json: () => new Promise(resolve => pending.push({ url, resolve, signal: options.signal })) };
+  } });
+  await settle();
+  const old = h.sockets.at(-1);
+  delay = true;
+  h.asset({ symbol: 'BTC', pair: 'BTCUSDT' });
+  await settle();
+  h.asset({ symbol: 'PETR4.SA', kind: 'stock' });
+  await settle();
+  h.asset({ symbol: 'BTC', pair: 'BTCUSDT' });
+  await settle();
+  const [oldPrice, oldHistory, stockHistory, activePrice, activeHistory] = pending;
+  assert.equal(pending.length, 5);
+  assert.ok([oldPrice, oldHistory, stockHistory].every(r => r.signal.aborted));
+  assert.ok([activePrice, activeHistory].every(r => !r.signal.aborted));
+  activePrice.resolve({ price: 175 });
+  activeHistory.resolve(fixture(60, '1d'));
+  await settle();
+  const snapshot = operational(h);
+  assert.equal(old.readyState, 3);
+  old.sendCandle('BTCUSDT', [start, 1000, 1200, 999, 1100]);
+  const current = h.sockets.at(-1);
+  current.sendCandle('ETHUSDT', [start, 1000, 1200, 999, 1100]);
+  stockHistory.resolve({ candles: [{ time: start, open: 500, high: 510, low: 450, close: 480 }] });
+  oldHistory.resolve(fixture(60, '1d', 999));
+  oldPrice.resolve({ price: 999 });
+  await settle();
+  assert.deepEqual(operational(h), snapshot);
+  assert.deepEqual(h.warnings, []);
+});
+
+function extendedFixture(interval, base = 1000) {
+  const previous = interval === '1M' ? 180 : 240;
+  return fixture(300, interval, base).map(([time, ...prices], i) => [
+    interval === '1M' ? Date.UTC(2015, i - previous, 1) : time - previous * steps[interval], ...prices
+  ]);
+}
+
+test('F2 amplia apenas CRIPTO V2, com 80/40 iniciais e cotação visual USDT', async () => {
+  const intercept = url => url.searchParams.get('limit') === '300'
+    ? { ok: true, json: async () => extendedFixture(url.searchParams.get('interval')) } : undefined;
+  const v1 = setup({ chart: 'v1', intercept });
+  const desktop = setup({ chart: 'v2', intercept });
+  const mobile = setup({ chart: 'v2', intercept, width: 390 });
+  await settle();
+  assert.equal(v1.requests.some(url => url.searchParams.get('limit') === '300'), false);
+  for (const [h, count] of [[desktop, 80], [mobile, 40]]) {
+    assert.equal(h.context.readVisual().length, 300);
+    assert.equal(h.get('[data-status]').textContent, count + ' de 300 candles');
+    assert.match(h.get('[data-ohlc]').textContent, /USDT$/);
+    assert.deepEqual(operational(h), operational(v1));
+    assert.equal(h.context.readVisual().at(-1).close, 161, 'histórico extra não substitui sobreposição');
+    assert.equal(h.context.readVisual()[0].open, 1000);
+    h.sockets.at(-1).sendCandle('BTCUSDT', [start + 60 * steps['1d'], 161, 164, 160, 162]);
+    assert.equal(h.context.readVisual().length, 300);
+    assert.equal(h.context.readVisual().at(-1).close, 162);
+    assert.equal(h.state().candlesHistory.length, 60);
+  }
+});
+
+test('F2 preserva agregação operacional anual e os limites STOCKS/B3', async () => {
+  const h = setup({ chart: 'v2', intercept: url => url.searchParams.get('limit') === '300'
+    ? { ok: true, json: async () => extendedFixture(url.searchParams.get('interval')) } : undefined });
+  await settle();
+  h.tf('1Y');
+  await settle();
+  assert.equal(h.state().candlesHistory.length, 10);
+  assert.equal(h.context.readVisual().length, 25);
+  assert.equal(h.context.readVisual().at(-1).close, 221);
+  assert.deepEqual(h.stats(), ['↑ $ 224,00', '↓ $ 97,00', '▲ 121.00%']);
+  for (const [symbol, currency] of [['AAPL', 'USD'], ['PETR4.SA', 'BRL']]) {
+    h.asset({ kind: 'stock', symbol });
+    h.tf('1D');
+    await settle();
+    assert.equal(h.state().candlesHistory.length, 130);
+    assert.equal(h.context.readVisual().length, 130);
+    assert.equal(h.get('[data-status]').textContent, '80 de 130 candles');
+    assert.ok(h.get('[data-ohlc]').textContent.endsWith(currency));
+  }
+  assert.equal(h.requests.filter(url => url.searchParams.get('limit') === '300').length, 2);
+});
+
+test('F2 descarta expansão atrasada em A → B → A e mantém fallback operacional', async () => {
+  const pending = [];
+  const h = setup({ chart: 'v2', intercept(url, options) {
+    if (url.searchParams.get('limit') !== '300') return;
+    return { ok: true, json: () => new Promise(resolve => pending.push({ resolve, signal: options.signal })) };
+  } });
+  await settle();
+  h.asset({ symbol: 'ETH' });
+  await settle();
+  h.asset({ symbol: 'BTC' });
+  await settle();
+  assert.equal(pending.length, 3);
+  assert.ok(pending[0].signal.aborted && pending[1].signal.aborted && !pending[2].signal.aborted);
+  const baseline = operational(h);
+  const fallback = plain(h.context.readVisual());
+  pending[0].resolve(extendedFixture('1d', 8000));
+  pending[1].resolve(extendedFixture('1d', 9000));
+  await settle();
+  assert.deepEqual(plain(h.context.readVisual()), fallback);
+  assert.equal(h.get('[data-status]').textContent, '60 de 60 candles');
+  pending[2].resolve(extendedFixture('1d', 7000));
+  await settle();
+  assert.deepEqual(operational(h), baseline);
+  assert.equal(h.context.readVisual()[0].open, 7000);
+});
+
+test('rodapé V2 mede a janela desenhada e atualiza com zoom, arraste e candle ao vivo', async () => {
+  const h = setup({ chart: 'v2', intercept: url => url.searchParams.get('limit') === '300'
+    ? { ok: true, json: async () => extendedFixture(url.searchParams.get('interval')) } : undefined });
+  await settle();
+  const canvas = h.get('preev-canvas');
+  const key = key => h.emit(canvas, 'keydown', { key, preventDefault() {} });
+  const stats = () => ['high', 'low', 'change'].map(name => h.get('preev-v2-' + name).textContent);
+  const verify = (start, count) => {
+    const visible = h.context.readVisual().slice(start, start + count);
+    const first = visible[0].open;
+    const change = (visible.at(-1).close - first) / first * 100;
+    const f = n => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    assert.deepEqual(stats(), [
+      '↑ ' + f(Math.max(...visible.map(c => c.high))) + ' USDT',
+      '↓ ' + f(Math.min(...visible.map(c => c.low))) + ' USDT',
+      (change < 0 ? '▼ ' : '▲ ') + Math.abs(change).toFixed(2) + '%'
+    ]);
+  };
+  const operationalBefore = operational(h);
+  assert.deepEqual(stats(), ['↑ 1.244,00 USDT', '↓ 97,00 USDT', '▼ 86.80%']);
+  key('+');
+  verify(228, 64);
+  const drag = (type, x) => h.emit(canvas, type, { pointerId: 1, clientX: x, clientY: 100, button: 0 });
+  drag('pointerdown', 100); drag('pointermove', 166); drag('pointerup', 166);
+  verify(220, 64);
+  assert.deepEqual(operational(h), operationalBefore);
+  const socket = h.sockets.at(-1);
+  const before = stats();
+  const time = h.context.readVisual().at(-1).time;
+  socket.sendCandle('BTCUSDT', [time, 159, 200, 155, 180]);
+  assert.deepEqual(stats(), before, 'candle atualizado fora da janela não altera os números');
+  key('Home');
+  verify(236, 64);
+  socket.sendCandle('BTCUSDT', [time, 159, 2000, 155, 190]);
+  verify(236, 64);
+  assert.equal(stats()[0], '↑ 2.000,00 USDT');
+});
+
+test('ticker interno do V2 acompanha BTC, NVDA e PETR4', async () => {
+  const v1 = setup({ chart: 'v1' });
+  const v2 = setup({ chart: 'v2' });
+  const ticker = () => v2.get('preev-v2-ticker').textContent;
+  await settle();
+  assert.equal(ticker(), 'BTC');
+  assert.equal(v1.get('preev-v2-ticker').textContent, '');
+  v2.asset({ symbol: 'NVDA', kind: 'stock', label: 'NVIDIA' });
+  assert.equal(ticker(), 'NVDA');
+  v2.asset({ symbol: 'PETR4.SA', kind: 'stock', label: 'Petrobras PN' });
+  assert.equal(ticker(), 'PETR4');
+  await settle();
+  assert.equal(ticker(), 'PETR4');
+});

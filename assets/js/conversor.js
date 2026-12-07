@@ -36,6 +36,12 @@ document.addEventListener('DOMContentLoaded', () => {
   let chartState = null; // guarda coords/preços do último desenho p/ o hover
   let tickerAbortController = null;
   let historyAbortController = null;
+  let selectionGeneration = 0;
+  let visualChart = null;
+  let visualGeneration = -1;
+  let visualHistoryRequest = null;
+  let visualCandles = [];
+  const CRYPTO_VISUAL_LIMIT = 300;
   let klineSocket = null;
   let klineSocketKey = '';
   let klineReconnectTimer = null;
@@ -117,6 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ? 'pair:BTC:USD'
         : `pair:${selectLeft.value}:${selectRight.value}`;
     externalAsset = asset || null;
+    invalidateSelection();
     syncExternalConverterUi(Boolean(options.restoreBtc));
     if (previousIdentity !== nextIdentity) {
       // Nunca deixe candles de um ativo aparecerem sob o título de outro.
@@ -126,6 +133,7 @@ document.addEventListener('DOMContentLoaded', () => {
       chartState = null;
       const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
       if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawActiveChart();
     }
     yScaleManual = null;
     yScaleDrag = null;
@@ -149,6 +157,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function isExternal() {
     return !!(externalAsset);
+  }
+
+  function invalidateSelection({ ticker = true } = {}) {
+    selectionGeneration++;
+    visualHistoryRequest?.abort();
+    visualHistoryRequest = null;
+    visualCandles = [];
+    if (ticker) tickerAbortController?.abort();
+    historyAbortController?.abort();
+    clearTimeout(klineReconnectTimer);
+    const socket = klineSocket;
+    klineSocket = null;
+    klineSocketKey = '';
+    if (socket) socket.close();
   }
 
   /**
@@ -276,6 +298,58 @@ document.addEventListener('DOMContentLoaded', () => {
   function displayDecimals() {
     if (isExternal()) return 2;
     return displayCurrency() === 'BTC' ? 8 : 2;
+  }
+
+  function visualCurrency() {
+    if (isExternalStock()) {
+      return /\.SA$|^\^BVSP$/i.test(externalAsset.symbol) ? 'BRL' : 'USD';
+    }
+    const config = getChartConfig();
+    return !config?.invert && config?.symbol.endsWith('USDT') ? 'USDT' : displayCurrency();
+  }
+
+  function visualTicker() {
+    if (externalAsset) {
+      const symbol = externalAsset.symbol.toUpperCase();
+      return symbol === '^BVSP' ? 'IBOV' : symbol.replace(/\.SA$/, '');
+    }
+    const symbol = getChartConfig()?.symbol;
+    if (symbol === 'BTCBRL' || symbol === 'BTCUSDT') return 'BTC';
+    if (symbol === 'USDTBRL') return 'USDT';
+    return selectLeft.value;
+  }
+
+  // Only the visual buffer receives the additional history. Recent operational
+  // candles take precedence on overlap, including live updates during the fetch.
+  function mergeVisualCandles(older, recent) {
+    const byTime = new Map();
+    for (const candle of older) byTime.set(candle.time, candle);
+    for (const candle of recent) byTime.set(candle.time, { ...candle });
+    return [...byTime.values()].sort((a, b) => a.time - b.time).slice(-CRYPTO_VISUAL_LIMIT);
+  }
+
+  async function extendVisualHistory(config, tf) {
+    if (!visualChart || visualHistoryRequest) return;
+    const request = visualHistoryRequest = new AbortController();
+    const generation = selectionGeneration;
+    let loaded = false;
+    try {
+      const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${CRYPTO_VISUAL_LIMIT}`, { signal: request.signal });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (request.signal.aborted || generation !== selectionGeneration || !Array.isArray(data)) return;
+      const normalized = data.map(row => Array.isArray(row) ? normalizeKline(row, config.invert) : null).filter(Boolean);
+      if (!normalized.length) return;
+      const history = tf.aggregate === 'year' ? aggregateAnnualCandles(normalized) : normalized;
+      const first = visualCandles[0]?.time;
+      visualCandles = mergeVisualCandles(history.filter(candle => first == null || candle.time < first), visualCandles);
+      loaded = true;
+      drawActiveChart();
+    } catch {
+      // The operational chart data remain available if the visual fetch fails.
+    } finally {
+      if (!loaded && visualHistoryRequest === request) visualHistoryRequest = null;
+    }
   }
 
   const timeframeParams = {
@@ -487,12 +561,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Cancela uma requisição anterior ainda pendente (ex: usuário trocou de par rápido)
     if (tickerAbortController) tickerAbortController.abort();
-    tickerAbortController = new AbortController();
+    const request = tickerAbortController = new AbortController();
 
     try {
-      const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${config.symbol}`, { signal: tickerAbortController.signal });
+      const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${config.symbol}`, { signal: request.signal });
       if (!res.ok) throw new Error(`Binance ticker HTTP ${res.status}`);
       const data = await res.json();
+      if (request.signal.aborted) return;
       const price = Number(data?.price);
       if (Number.isFinite(price) && price > 0) {
         exchangeRate = price;
@@ -502,7 +577,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       setLiveStatus(true);
     } catch (err) {
-      if (err.name === 'AbortError') return; // requisição cancelada de propósito, ignora
+      if (request.signal.aborted || err.name === 'AbortError') return;
       console.warn("Binance API error", err);
       setLiveStatus(false);
     }
@@ -518,12 +593,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Cancela uma requisição de histórico anterior ainda pendente
     if (historyAbortController) historyAbortController.abort();
-    historyAbortController = new AbortController();
+    const request = historyAbortController = new AbortController();
 
     const tf = timeframeParams[activeTimeframe];
     try {
-      const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${tf.limit}`, { signal: historyAbortController.signal });
+      const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${tf.limit}`, { signal: request.signal });
       const data = await res.json();
+      if (request.signal.aborted) return;
       if (res.ok && Array.isArray(data) && data.length > 0) {
         const normalizedCandles = data.map(kline => normalizeKline(kline, config.invert)).filter(Boolean);
         const nextCandles = tf.aggregate === 'year' ? aggregateAnnualCandles(normalizedCandles) : normalizedCandles;
@@ -538,10 +614,11 @@ document.addEventListener('DOMContentLoaded', () => {
           window.DynamicSR.recalculate(config.symbol, candlesHistory, activeTimeframe);
           drawActiveChart();
         }
+        void extendVisualHistory(config, tf);
       }
       else console.warn('Klines response empty or invalid', { symbol: config.symbol, timeframe: activeTimeframe });
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (request.signal.aborted || err.name === 'AbortError') return;
       console.error("Klines error", err);
     }
   }
@@ -561,11 +638,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const asset = externalAsset ? externalAsset.symbol : '';
     if (!asset) return;
     if (historyAbortController) historyAbortController.abort();
-    historyAbortController = new AbortController();
+    const request = historyAbortController = new AbortController();
     const period = exportPeriodMap[activeTimeframe] || '1D';
     try {
-      const res = await fetch(`https://bitcoiniciantes-ia.bitcoiniciantes.workers.dev/api/candles?asset=${encodeURIComponent(asset)}&period=${period}`, { signal: historyAbortController.signal });
+      const res = await fetch(`https://bitcoiniciantes-ia.bitcoiniciantes.workers.dev/api/candles?asset=${encodeURIComponent(asset)}&period=${period}`, { signal: request.signal });
       const data = await res.json();
+      if (request.signal.aborted) return;
       if (!res.ok || !data || !Array.isArray(data.candles) || !data.candles.length) {
         console.warn('Stock candles response empty or invalid', { asset, period });
         return;
@@ -585,7 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (document.activeElement !== inputLeft && document.activeElement !== inputRight) calculateConversion('left');
       setLiveStatus(true);
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (request.signal.aborted || err.name === 'AbortError') return;
       console.warn('Stock candles error', err);
       setLiveStatus(false);
     }
@@ -639,6 +717,11 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     candlesHistory = validCandles;
+    if (visualChart) {
+      visualCandles = isExternalStock()
+        ? candlesHistory.slice(-130).map(candle => ({ ...candle }))
+        : mergeVisualCandles(visualCandles, candlesHistory);
+    }
     pricesHistory = candlesHistory.map(candle => candle.close);
     openPriceReference = candlesHistory[0].open;
     const highs = candlesHistory.map(candle => candle.high);
@@ -673,6 +756,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function drawActiveChart() {
+    if (visualChart) {
+      const reset = visualGeneration !== selectionGeneration;
+      visualGeneration = selectionGeneration;
+      if (!visualCandles.length) chartState = null;
+      document.getElementById('preev-v2-ticker').textContent = visualTicker();
+      visualChart.update({
+        candles: visualCandles, mode: chartMode, currency: visualCurrency(),
+        // Futures can trade below zero. No price constraint is added to their axis.
+        nonNegative: !isExternalStock() || !/=F$/i.test(externalAsset.symbol)
+      }, reset);
+      return;
+    }
     if (!candlesHistory.length) return;
     if (chartMode === 'candles') drawCandlestickChart(candlesHistory);
     else drawTrendChart(pricesHistory, pricesHistory[pricesHistory.length - 1] >= openPriceReference);
@@ -809,17 +904,20 @@ document.addEventListener('DOMContentLoaded', () => {
     ctx.save();
     ctx.setLineDash([8, 4]);
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w - AXIS_W, y);
-    ctx.strokeStyle = 'rgba(21, 101, 192, 0.5)'; ctx.lineWidth = 1.2; ctx.stroke();
+    const accent = visualChart ? getComputedStyle(chartWrap).getPropertyValue('--accent').trim() : '';
+    ctx.strokeStyle = accent || 'rgba(21, 101, 192, 0.5)'; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.setLineDash([]);
-    const ccy = displayCurrency();
-    const prefix = ccy === 'BRL' ? 'R$ ' : ccy === 'BTC' ? '₿ ' : '$ ';
-    const label = prefix + formatAxisValue(last);
+    const ccy = visualChart ? visualCurrency() : displayCurrency();
+    const prefix = ccy === 'BRL' ? 'R$ ' : ccy === 'BTC' ? '₿ ' : ccy === 'USDT' ? '' : '$ ';
+    const label = visualChart
+      ? prefix + window.ConverterChartView.formatPrice(last, ccy)
+      : prefix + formatAxisValue(last);
     ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
     const tw = ctx.measureText(label).width;
     const yClamped = Math.max(9, Math.min(h - 9, y));
-    ctx.fillStyle = 'rgba(74, 222, 128, 0.30)';
+    ctx.fillStyle = accent || 'rgba(74, 222, 128, 0.30)';
     ctx.fillRect(w - AXIS_W, yClamped - 9, tw + 8, 18);
-    ctx.fillStyle = '#0B2D5C';
+    ctx.fillStyle = accent ? getComputedStyle(chartWrap).getPropertyValue('--chart-surface').trim() : '#0B2D5C';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, w - AXIS_W + 4, yClamped);
@@ -835,7 +933,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const plotW = Math.max(1, chartState.w - AXIS_W);
     const x = clientX - rect.left, y = clientY - rect.top;
     if (x < 0 || x > plotW || y < 0 || y > chartState.h) return null;
-    const top = chartState.mode === 'candles' ? 18 : 15, bottom = 15;
+    const top = visualChart ? 16 : chartState.mode === 'candles' ? 18 : 15;
+    const bottom = visualChart ? 8 : 15;
     const py = Math.max(top, Math.min(chartState.h - bottom, y));
     const price = chartState.min + ((chartState.h - bottom - py) / (chartState.h - top - bottom)) * chartState.range;
     return { x, y: py, price, normalX: Math.max(0, Math.min(1, x / plotW)) };
@@ -902,7 +1001,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (markerMode && drawingTool === 'adjust') { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#f7931a'; ctx.lineWidth = 2; [[ray.startX, ray.startY], [ray.controlX, ray.controlY]].forEach(([x, pointY]) => { ctx.beginPath(); ctx.arc(x, pointY, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }); }
         ctx.restore(); return;
       }
-      ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      const markerInk = visualChart ? getComputedStyle(chartWrap).getPropertyValue('--muted').trim() : '';
+      ctx.lineWidth = 1.5; ctx.strokeStyle = markerInk || 'rgba(0,0,0,0.55)'; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
       const label = prefix + formatAxisValue(marker.price); ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace'; const tw = ctx.measureText(label).width;
       ctx.setLineDash([]); ctx.fillStyle = '#222222'; ctx.fillRect(w - AXIS_W, yClamped - 9, tw + 8, 18); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(label, w - AXIS_W + 4, yClamped);
     });
@@ -965,6 +1065,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderBaseChart();
   }
   function renderBaseChart() {
+    if (visualChart) { visualChart.draw(); return; }
     if (!chartState) return;
     if (chartState.mode === 'candles') {
       renderCandles();
@@ -1027,6 +1128,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.DynamicSR) window.DynamicSR.draw(ctx, chartState, displayCurrency());
   }
   function handleChartHover(evt) {
+    if (visualChart) return;
     if (!chartState || !chartState.coords.length) return;
     const rect = canvas.getBoundingClientRect();
     const clientX = evt.touches && evt.touches.length ? evt.touches[0].clientX : evt.clientX;
@@ -1278,7 +1380,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // --- ESCALA Y MANUAL: drag no eixo de preços + reset duplo clique ---
   function isOnYAxis(evt) {
-    if (!chartState) return false;
+    if (visualChart || !chartState) return false;
     const rect = canvas.getBoundingClientRect();
     const x = (evt.touches ? evt.touches[0].clientX : evt.clientX) - rect.left;
     return x > chartState.w - AXIS_W;
@@ -1376,6 +1478,8 @@ document.addEventListener('DOMContentLoaded', () => {
       tfBtns.forEach(btn => btn.classList.remove('active'));
       e.target.classList.add('active');
       activeTimeframe = e.target.dataset.tf;
+      invalidateSelection({ ticker: false });
+      if (visualChart) drawActiveChart();
       yScaleManual = null;
       yScaleDrag = null;
       hideTooltip();
@@ -1456,6 +1560,7 @@ document.addEventListener('DOMContentLoaded', () => {
     drawActiveChart();
   });
   window.addEventListener('beforeunload', () => {
+    visualHistoryRequest?.abort();
     clearTimeout(klineReconnectTimer);
     clearTimeout(stockPollTimer);
     klineSocketKey = '';
@@ -1463,10 +1568,71 @@ document.addEventListener('DOMContentLoaded', () => {
     klineSocket = null;
     if (socket) socket.close();
   });
-  async function updateAll() { await fetchCurrentTicker(); await fetchHistoricalTrends(); }
+  async function updateAll() {
+    const generation = selectionGeneration;
+    await fetchCurrentTicker();
+    if (generation === selectionGeneration) await fetchHistoricalTrends();
+  }
   
   // Inicialização
+  if (window.location && new URLSearchParams(window.location.search).get('chart') !== 'v1' &&
+      window.ConverterChartView && chartWrap) {
+    chartWrap.classList.add('preev__chart-wrap--v2');
+    chartWrap.querySelector('.preev__v2-tools').hidden = false;
+    canvas.tabIndex = 0;
+    const v2High = document.getElementById('preev-v2-high');
+    const v2Low = document.getElementById('preev-v2-low');
+    const v2Change = document.getElementById('preev-v2-change');
+    // Ajuste visual exclusivo dos rótulos S/R no V2.
+    const srContext = new Proxy(canvas.getContext('2d'), {
+      get(target, key) {
+        const value = target[key];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+      set(target, key, value) {
+        target[key] = key === 'font' ? value.replace(/\b10px\b/, '14px') : value;
+        return true;
+      }
+    });
+    visualChart = window.ConverterChartView.mount(chartWrap, {
+      kind: 'crypto', candles: [], currency: '', limit: CRYPTO_VISUAL_LIMIT, axisWidth: AXIS_W, compact: true,
+      navigationEnabled: () => !markerMode,
+      onWindowStats(stats, currency) {
+        const change = stats?.change;
+        const direction = change == null ? '' : change < 0 ? 'down' : 'up';
+        const priceLabel = price => `${window.ConverterChartView.formatPrice(price, currency)} ${currency}`;
+        v2High.textContent = '↑ ' + (stats ? priceLabel(stats.high) : '—');
+        v2Low.textContent = '↓ ' + (stats ? priceLabel(stats.low) : '—');
+        v2Change.textContent = change == null ? '—' : `${change < 0 ? '▼' : '▲'} ${Math.abs(change).toFixed(2)}%`;
+        v2Change.className = `preev__stat-item change-indicator ${direction}`;
+      },
+      overlay({ width, bottom, low, high, y }) {
+        chartState = { w: width, h: bottom, mode: chartMode, min: low, range: high - low, priceY: y };
+        drawMarkers();
+        drawLivePrice();
+        const sr = window.DynamicSR?.getLevels();
+        if (sr?.symbol === getSRSymbol() && sr?.timeframe === activeTimeframe) {
+          window.DynamicSR.draw(srContext, chartState, visualCurrency());
+        }
+      }
+    });
+    const fullscreenButton = chartWrap.querySelector('[data-fullscreen]');
+    if (!chartWrap.requestFullscreen) fullscreenButton.hidden = true;
+    fullscreenButton.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement === chartWrap) await document.exitFullscreen();
+        else await chartWrap.requestFullscreen();
+      } catch (error) {
+        console.warn('Tela cheia do gráfico indisponível', error);
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullscreenButton.textContent = document.fullscreenElement === chartWrap ? 'Sair da tela cheia' : 'Tela cheia';
+    });
+    window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => visualChart.draw());
+  }
   setInitialDefaults(); // Força Bitcoin para US Dólar no carregamento
+  if (visualChart) drawActiveChart();
   loadMarkers();
   updateAll();
   setInterval(fetchCurrentTicker, 10000);     // preço ao vivo a cada 10s
