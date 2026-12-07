@@ -8,6 +8,7 @@
   const date = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' });
   const year = new Intl.DateTimeFormat('pt-BR', { year: 'numeric', timeZone: 'UTC' });
   const hour = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  const TOUCH_INSPECT_MS = 180;
 
   function summarize(candles) {
     if (!candles.length) return null;
@@ -29,38 +30,47 @@
       this.now();
     }
     get lastStart() { return Math.max(0, this.candles.length - this.count); }
+    get slots() { return Math.min(this.count, this.candles.length); }
+    get maxStart() {
+      const padding = this.slots > 1 ? Math.max(1, Math.floor(this.slots / 3)) : 0;
+      return this.lastStart + padding;
+    }
     get visible() {
       const start = Math.round(this.start);
       return this.candles.slice(start, start + this.count);
     }
     now() { this.start = this.lastStart; this.follow = true; }
     replace(candles) {
+      const rightSpace = Math.max(0, this.start - this.lastStart);
       const start = Math.floor(this.start);
       const anchor = this.candles[start]?.time;
       const offset = this.start - start;
       this.candles = candles.slice(-this.limit);
-      if (this.follow || anchor == null) this.now();
+      if (this.follow || anchor == null) this.pan(this.lastStart + rightSpace);
       else {
         const index = this.candles.findIndex(c => c.time >= anchor);
         this.start = clamp(index < 0 ? this.lastStart : index + offset, 0, this.lastStart);
       }
     }
-    pan(start) {
-      this.start = clamp(start, 0, this.lastStart);
-      this.follow = this.start === this.lastStart;
+    pan(start, allowRightSpace = true) {
+      this.start = clamp(start, 0, allowRightSpace ? this.maxStart : this.lastStart);
+      this.follow = this.start >= this.lastStart;
     }
     zoom(count, anchor, ratio) {
+      const hadRightSpace = this.start > this.lastStart;
       this.count = clamp(Math.round(count), 8, Math.max(8, this.candles.length));
-      this.pan(anchor - ratio * this.count);
+      this.pan(anchor - ratio * this.count, hadRightSpace);
     }
     append(candle) {
+      const rightSpace = Math.max(0, this.start - this.lastStart);
       const last = this.candles.at(-1);
       if (last && candle.time < last.time) return;
       if (last && candle.time === last.time) this.candles[this.candles.length - 1] = candle;
       else this.candles.push(candle);
       const overflow = Math.max(0, this.candles.length - this.limit);
       if (overflow) this.candles.splice(0, overflow);
-      this.start = this.follow ? this.lastStart : clamp(this.start - overflow, 0, this.lastStart);
+      if (this.follow) this.pan(this.lastStart + rightSpace);
+      else this.start = clamp(this.start - overflow, 0, this.lastStart);
     }
     range(stats = summarize(this.visible)) {
       if (!stats) return [0, 1];
@@ -79,7 +89,10 @@
     const status = panel.querySelector('[data-status]');
     const view = new Viewport(kind, canvas.clientWidth, candles, limit);
     const points = new Map();
-    let width, height, plot, dataWidth, bottom, currentRange, gesture, hover, manual;
+    let width, height, plot, dataWidth, bottom, currentRange, gesture, hover, selected, manual;
+    let touchProbe = null;
+    let inspectTimer = null;
+    let pendingFrame = null;
     let mode = 'candles';
     let scale = 'auto';
     let nonNegative = false;
@@ -122,9 +135,10 @@
       const dateFormat = span >= 3 * 365 * day ? year : date;
       const y = value => bottom - 8 - (value - low) / (high - low) * (bottom - 24);
       dataWidth = plot - Math.min(16, plot * .04);
-      const step = dataWidth / visible.length;
-      const x = i => (i + .5) * step;
-      const color = name => root.getComputedStyle(panel).getPropertyValue('--' + name).trim();
+      const step = dataWidth / view.slots;
+      const x = i => (i + .5 + candleOffset()) * step;
+      const colors = root.getComputedStyle(panel);
+      const color = name => colors.getPropertyValue('--' + name).trim();
       function line(x1, y1, x2, y2, stroke) {
         ctx.strokeStyle = stroke;
         ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -143,7 +157,7 @@
       }
       grid(plot, 0, plot, bottom);
       grid(0, bottom, width, bottom);
-      const ticks = Math.max(2, Math.floor(dataWidth / 96));
+      const ticks = Math.max(2, Math.floor(visible.length * step / 96));
       const tickLabels = new Map();
       const isDayBoundary = i => i === 0 || Math.floor(visible[i - 1].time / day) !== Math.floor(visible[i].time / day);
       if (intraday) {
@@ -180,16 +194,32 @@
         ctx.fillStyle = ink;
         ctx.fillRect(x(i) - body / 2, y(Math.max(c.open, c.close)), body, Math.max(1, Math.abs(y(c.close) - y(c.open))));
       });
-      const inside = hover && hover.x >= 0 && hover.x < plot && hover.y >= 0 && hover.y < bottom;
-      const index = inside ? Math.min(visible.length - 1, Math.floor(hover.x / step)) : visible.length - 1;
-      if (inside) {
+      const pinnedIndex = selected ? visible.findIndex(candle => candle.time === selected.time) : -1;
+      const pointer = touchProbe || hover;
+      const inside = isInPlot(pointer);
+      const usePinned = !touchProbe && pinnedIndex >= 0;
+      const index = usePinned ? pinnedIndex : inside ? candleIndex(pointer.x, visible.length) : visible.length - 1;
+      const pointerPrice = usePinned ? selected.price : inside ? priceAt(pointer.y) : null;
+      const priceY = pointerPrice != null && pointerPrice >= low && pointerPrice <= high ? y(pointerPrice) : null;
+      if (usePinned || inside) {
         ctx.setLineDash([4, 4]);
         line(x(index), 0, x(index), bottom, color('muted'));
-        line(0, hover.y, plot, hover.y, color('muted'));
+        if (priceY != null) line(0, priceY, plot, priceY, color('muted'));
         ctx.setLineDash([]);
       }
       ctx.restore();
       overlay?.({ ctx, width, bottom, plot, low, high, y });
+      if (priceY != null) {
+        ctx.save();
+        ctx.font = '600 11px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = color('accent');
+        ctx.fillRect(plot + 1, priceY - 9, width - plot - 1, 18);
+        ctx.fillStyle = color('chart-surface') || color('bg') || '#fff';
+        ctx.fillText(formatPrice(pointerPrice, currency, (high - low) / 5), (plot + width) / 2, priceY, width - plot - 5);
+        ctx.restore();
+      }
       const c = visible[index];
       const timestamp = intraday ? date.format(c.time) + ' ' + hour.format(c.time) : dateFormat.format(c.time);
       const prices = ['open', 'high', 'low', 'close'].map(key => formatPrice(c[key], currency));
@@ -217,74 +247,188 @@
       const count = visible.length + ' de ' + view.candles.length + ' candles';
       status.textContent = compact ? count : (view.follow ? 'No presente' : 'Navegando no histórico') + ' · ' + count;
     }
+    function drawOnFrame() {
+      if (!root.requestAnimationFrame) { draw(); return; }
+      if (pendingFrame != null) return;
+      pendingFrame = root.requestAnimationFrame(() => {
+        pendingFrame = null;
+        draw();
+      });
+    }
     const position = e => {
       const rect = canvas.getBoundingClientRect();
       return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
+    const isInPlot = p => p && p.x >= 0 && p.x < plot && p.y >= 0 && p.y < bottom;
+    const withinPlot = p => ({ x: clamp(p.x, 0, dataWidth), y: clamp(p.y, 0, bottom - 1) });
+    const candleOffset = () => Math.round(view.start) - view.start;
+    const candleIndex = (x, count) => clamp(Math.floor(x / dataWidth * view.slots - candleOffset()), 0, count - 1);
+    function priceAt(y) {
+      const [low, high] = currentRange;
+      return low + (high - low) * clamp((bottom - 8 - y) / (bottom - 24), 0, 1);
+    }
+    function pinPoint(p) {
+      const visible = view.visible;
+      if (!visible.length || !isInPlot(p)) return;
+      const candle = visible[candleIndex(p.x, visible.length)];
+      selected = { time: candle.time, price: priceAt(p.y) };
+    }
+    function clearInspect() {
+      if (inspectTimer != null) root.clearTimeout(inspectTimer);
+      inspectTimer = null;
+      touchProbe = null;
+    }
+    function inspectAt(p) {
+      clearInspect();
+      gesture.inspecting = true;
+      touchProbe = withinPlot(p);
+    }
     const geometry = () => {
       const [a, b] = points.values();
       return { center: (a.x + b.x) / 2, distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) };
     };
     canvas.addEventListener('wheel', e => {
       if (!navigationEnabled() || !plot || !view.visible.length) return;
+      const factor = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? dataWidth : 1;
+      const dx = (e.deltaX || 0) * factor;
+      const dy = (e.deltaY || 0) * factor;
+      if (!dx && !dy) return;
       e.preventDefault();
-      const ratio = clamp(position(e).x / dataWidth, 0, 1);
-      const factor = Math.exp(clamp(e.deltaY, -250, 250) * .003);
-      view.zoom(view.count * factor, view.start + ratio * view.count, ratio);
-      draw();
+      if (!e.ctrlKey && Math.abs(dx) > Math.abs(dy)) {
+        view.pan(view.start + dx / dataWidth * view.slots);
+      } else {
+        const ratio = clamp(position(e).x / dataWidth, 0, 1);
+        const zoom = Math.exp(clamp(dy, -250, 250) * .003);
+        view.zoom(view.count * zoom, view.start + ratio * view.count, ratio);
+      }
+      drawOnFrame();
     }, { passive: false });
-    function beginGesture() {
+    function beginGesture(afterPinch = false) {
+      clearInspect();
       if (points.size === 2) {
         const { center, distance } = geometry();
         gesture = { distance, count: view.count, anchor: view.start + clamp(center / dataWidth, 0, 1) * view.count };
       } else if (points.size === 1) {
         const p = points.values().next().value;
-        gesture = { p, start: view.start, range: currentRange, axis: p.x >= plot };
+        gesture = { p, start: view.start, range: currentRange, axis: p.x >= plot, direction: null, afterPinch };
       } else gesture = null;
     }
     canvas.addEventListener('pointerdown', e => {
+      canvas.setAttribute?.('data-pointer-focus', '');
       if (!navigationEnabled() || !currentRange || !view.visible.length || points.size >= 2 || e.button !== 0) return;
-      points.set(e.pointerId, position(e));
+      const p = position(e);
+      if (p.y < 0 || p.y >= bottom) return;
+      points.set(e.pointerId, p);
       canvas.setPointerCapture(e.pointerId);
+      if (e.pointerType !== 'touch') canvas.focus?.({ preventScroll: true });
       beginGesture();
+      if (points.size === 1 && e.pointerType === 'touch' && isInPlot(p)) {
+        const pointerId = e.pointerId;
+        const started = gesture;
+        touchProbe = p;
+        inspectTimer = root.setTimeout(() => {
+          inspectTimer = null;
+          if (gesture !== started || started.direction || !navigationEnabled()) return;
+          inspectAt(points.get(pointerId));
+          drawOnFrame();
+        }, TOUCH_INSPECT_MS);
+      }
+      draw();
     });
     canvas.addEventListener('pointermove', e => {
       const p = position(e);
-      hover = p;
-      if (points.has(e.pointerId)) {
+      hover = e.pointerType === 'touch' ? null : p;
+      if (points.has(e.pointerId) && navigationEnabled()) {
         points.set(e.pointerId, p);
         if (points.size === 2) {
           const { center, distance } = geometry();
           view.zoom(gesture.count * gesture.distance / distance, gesture.anchor, clamp(center / dataWidth, 0, 1));
-        } else if (gesture.axis && Math.abs(p.y - gesture.p.y) > 2) {
-          const [low, high] = gesture.range;
-          const center = (low + high) / 2;
-          const radius = (high - low) / 2 * Math.exp(clamp((p.y - gesture.p.y) / bottom * 3, -5, 5));
-          manual = [center - radius, center + radius];
-          setScale('manual');
-        } else if (!gesture.axis) view.pan(gesture.start - (p.x - gesture.p.x) / dataWidth * view.count);
+        } else if (gesture.inspecting) {
+          touchProbe = withinPlot(p);
+        } else {
+          const dx = p.x - gesture.p.x;
+          const dy = p.y - gesture.p.y;
+          const threshold = e.pointerType === 'touch' ? 10 : gesture.axis ? 2 : 3;
+          const vertical = Math.abs(dy) > Math.abs(dx);
+          if (touchProbe && scale === 'auto' && Math.abs(dy) >= threshold && vertical) {
+            inspectAt(p);
+            drawOnFrame();
+            return;
+          }
+          if (touchProbe) touchProbe = withinPlot({ x: gesture.p.x, y: p.y });
+          if (!gesture.direction) {
+            if (gesture.axis && vertical && Math.abs(dy) >= threshold) gesture.direction = 'axis';
+            else if (!gesture.axis && scale === 'manual' && vertical && Math.abs(dy) >= threshold) gesture.direction = 'vertical';
+            else if (Math.abs(dx) >= threshold) gesture.direction = 'horizontal';
+            if (gesture.direction) clearInspect();
+          }
+          if (gesture.direction === 'axis') {
+            const [low, high] = gesture.range;
+            const center = (low + high) / 2;
+            const radius = (high - low) / 2 * Math.exp(clamp(dy / bottom * 3, -5, 5));
+            manual = [center - radius, center + radius];
+            setScale('manual', drawOnFrame);
+            return;
+          }
+          if (gesture.direction === 'vertical') {
+            const [low, high] = gesture.range;
+            const delta = dy * (high - low) / (bottom - 24);
+            const shift = nonNegative ? Math.max(-low, delta) : delta;
+            manual = [low + shift, high + shift];
+          } else if (gesture.direction === 'horizontal') {
+            view.pan(gesture.start - dx / dataWidth * view.slots);
+          }
+        }
       }
-      draw();
+      drawOnFrame();
     });
-    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-      canvas.addEventListener(name, e => { if (points.delete(e.pointerId)) beginGesture(); });
+    function endGesture(e) {
+      if (!points.has(e.pointerId)) return;
+      const wasPinching = points.size === 2;
+      if (e.type === 'pointerup' && !wasPinching && !gesture.afterPinch && !gesture.direction && !gesture.axis && navigationEnabled()) {
+        const p = position(e);
+        const tolerance = e.pointerType === 'touch' ? 10 : 3;
+        if (gesture.inspecting) pinPoint(withinPlot(p));
+        else if (isInPlot(p) && Math.hypot(p.x - gesture.p.x, p.y - gesture.p.y) < tolerance) {
+          pinPoint(touchProbe || gesture.p);
+        }
+      }
+      points.delete(e.pointerId);
+      beginGesture(wasPinching);
+      draw();
     }
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(name, endGesture);
     canvas.addEventListener('pointerleave', () => { hover = null; draw(); });
+    canvas.addEventListener('blur', () => canvas.removeAttribute?.('data-pointer-focus'));
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
     const select = panel.querySelector('[data-scale]');
     select.value = scale;
-    function setScale(value) {
+    function setScale(value, redraw = draw) {
       if (value === 'manual' && !manual) manual = currentRange;
       scale = value;
       select.value = value;
-      draw();
+      redraw();
     }
     select.addEventListener('change', () => setScale(select.value));
     panel.querySelector('[data-mode]')?.addEventListener('change', e => { mode = e.target.value; draw(); });
-    panel.querySelector('[data-now]').addEventListener('click', () => { view.now(); draw(); });
+    function goToNow() { selected = null; hover = null; view.now(); }
+    panel.querySelector('[data-now]').addEventListener('click', () => { goToNow(); draw(); });
     canvas.addEventListener('keydown', e => {
-      if (!navigationEnabled()) return;
-      if (e.key === 'Home') view.now();
-      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') view.pan(view.start + (e.key === 'ArrowLeft' ? -5 : 5));
+      canvas.removeAttribute?.('data-pointer-focus');
+      if (e.key === 'Escape') { selected = null; hover = null; }
+      else if (!navigationEnabled() || !view.visible.length) return;
+      else if (e.key === 'Home') goToNow();
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        const visible = view.visible;
+        const start = Math.round(view.start);
+        const pinned = selected ? visible.findIndex(candle => candle.time === selected.time) : -1;
+        const current = pinned >= 0 ? pinned : isInPlot(hover) ? candleIndex(hover.x, visible.length) : visible.length - 1;
+        const next = clamp(start + current + (e.key === 'ArrowLeft' ? -1 : 1), 0, view.candles.length - 1);
+        const candle = view.candles[next];
+        if (next < start) view.pan(next);
+        else if (next >= start + visible.length) view.pan(next - visible.length + 1);
+        selected = { time: candle.time, price: candle.close };
+      }
       else if (e.key === '+' || e.key === '-') view.zoom(view.count * (e.key === '+' ? .8 : 1.25), view.start + view.count / 2, .5);
       else return;
       e.preventDefault(); draw();
@@ -300,7 +444,9 @@
         nonNegative = next.nonNegative === true;
         view.replace(next.candles);
         if (reset) {
+          clearInspect();
           hover = null;
+          selected = null;
           points.clear();
           gesture = null;
           manual = null;
@@ -312,7 +458,11 @@
         draw();
       },
       draw,
-      destroy() { observer.disconnect(); }
+      destroy() {
+        clearInspect();
+        if (pendingFrame != null) root.cancelAnimationFrame?.(pendingFrame);
+        observer.disconnect();
+      }
     };
   }
 

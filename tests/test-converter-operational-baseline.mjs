@@ -22,7 +22,7 @@ function events() {
   };
 }
 
-function setup({ chart = 'v1', intercept, markers = [], width = 600 } = {}) {
+function setup({ chart = 'v1', intercept, markers = [], width = 600, mobile = false } = {}) {
   const requests = [], sockets = [], vibration = [], alerts = [], drawingCalls = [], warnings = [];
   const drawings = new Map();
   if (markers.length) drawings.set('estudebitcoin:markers:pair:BTC:USD', JSON.stringify(markers));
@@ -67,9 +67,12 @@ function setup({ chart = 'v1', intercept, markers = [], width = 600 } = {}) {
     }
   }
   let now = Date.UTC(2026, 0, 1);
+  let nextTimeout = 0;
+  const timeouts = new Map();
   const context = vm.createContext({
     ...events(), document, URL, URLSearchParams, AbortController, WebSocket: Socket, devicePixelRatio: 1,
     location: { search: chart ? '?chart=' + chart : '' },
+    matchMedia: query => ({ ...events(), matches: mobile && query === '(hover: none) and (pointer: coarse)' }),
     ResizeObserver: class { observe() {} },
     getComputedStyle: () => ({ getPropertyValue: () => '#123' }),
     prompt: () => '  nível de teste  ',
@@ -77,7 +80,8 @@ function setup({ chart = 'v1', intercept, markers = [], width = 600 } = {}) {
     console: { log() {}, warn: (...args) => warnings.push(args), error: (...args) => warnings.push(args) },
     CustomEvent: class { constructor(type, options) { Object.assign(this, { type }, options); } },
     navigator: { vibrate: duration => vibration.push(duration) },
-    setTimeout: () => 1, setInterval: () => 1, clearTimeout() {}, clearInterval() {},
+    setTimeout: (fn, delay) => { const id = ++nextTimeout; timeouts.set(id, { fn, delay }); return id; },
+    setInterval: () => 1, clearTimeout: id => timeouts.delete(id), clearInterval() {},
     localStorage: { getItem: key => drawings.get(key), setItem: (key, value) => drawings.set(key, value) },
     fetch: async (url, options) => {
       const u = new URL(url);
@@ -106,6 +110,11 @@ function setup({ chart = 'v1', intercept, markers = [], width = 600 } = {}) {
   return {
     requests, sockets, context, get, alerts, vibration, drawings, drawingCalls, warnings,
     advance: ms => { now += ms; },
+    fireTimeouts(delay) {
+      for (const [id, timer] of [...timeouts]) {
+        if (timer.delay === delay && timeouts.delete(id)) timer.fn();
+      }
+    },
     tf: tf => emit(buttons[tf], 'click'),
     mode: mode => emit(modes[mode], 'click'),
     asset: detail => emit(context, 'estudebitcoin:load-asset', { detail }),
@@ -350,6 +359,12 @@ test('gestos de V2 redesenham sem alterar S/R, conversão, desenhos ou alarmes',
     target[method] = function (...args) { calls.push(method); return original.apply(this, args); };
   }
   const canvas = h.get('preev-canvas');
+  h.emit(canvas, 'pointerdown', { pointerId: 5, pointerType: 'touch', clientX: 160, clientY: 90, button: 0 });
+  h.emit(canvas, 'pointerup', { pointerId: 5, pointerType: 'touch', clientX: 160, clientY: 90, button: 0 });
+  h.emit(canvas, 'keydown', { key: 'ArrowLeft', preventDefault() {} });
+  h.emit(canvas, 'keydown', { key: 'Escape', preventDefault() {} });
+  h.emit(canvas, 'wheel', { clientX: 180, clientY: 100, deltaX: -100, deltaY: 0, preventDefault() {} });
+  h.emit(h.get('[data-now]'), 'click');
   const pointer = (name, id, x, y) => h.emit(canvas, name, { pointerId: id, clientX: x, clientY: y, button: 0 });
   pointer('pointermove', 1, 150, 100);
   const initialReadout = h.get('[data-ohlc]').textContent;
@@ -373,6 +388,100 @@ test('gestos de V2 redesenham sem alterar S/R, conversão, desenhos ou alarmes',
   assert.deepEqual(operational(h), before);
 });
 
+test('toque mantém o candle e o preço do nível e só arrasta a partir de 10 px', async () => {
+  const h = setup({ chart: 'v2', width: 390 });
+  await settle();
+  const canvas = h.get('preev-canvas');
+  const pointer = (type, x, y = 100) =>
+    h.emit(canvas, type, { pointerId: 1, pointerType: 'touch', clientX: x, clientY: y, button: 0 });
+  const readout = () => h.get('[data-ohlc]').textContent;
+  const latest = readout();
+  const visible = h.context.readVisual().slice(-40);
+  const selectedCandle = visible[12];
+  const visibleHigh = Math.max(...visible.map(c => c.high));
+  const visibleLow = Math.min(...visible.map(c => c.low));
+  const padding = (visibleHigh - visibleLow) * .08;
+  const price = visibleLow - padding + (visibleHigh - visibleLow + 2 * padding) * 160 / 244;
+  const label = price.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const stats = h.get('preev-v2-change').textContent;
+  pointer('pointerdown', 100);
+  assert.notEqual(readout(), latest, 'o candle já aparece antes de soltar o dedo');
+  pointer('pointermove', 107);
+  pointer('pointerup', 107);
+  pointer('pointerleave', 107);
+  assert.notEqual(readout(), latest);
+  assert.ok(readout().includes('O ' + selectedCandle.open.toFixed(2).replace('.', ',')));
+  assert.equal(h.get('preev-v2-change').textContent, stats);
+  assert.ok(h.drawingCalls.some(([op, text, , , , font]) => op === 'fillText' && text === label && font === '600 11px system-ui'));
+  pointer('pointerdown', 100);
+  pointer('pointermove', 132);
+  pointer('pointerup', 132);
+  assert.notEqual(h.get('preev-v2-change').textContent, stats);
+  h.emit(h.get('[data-now]'), 'click');
+  assert.equal(readout(), latest);
+});
+
+test('toque mantido percorre candles sem deslocar a janela nem tocar na operação', async () => {
+  const h = setup({ chart: 'v2', width: 390 });
+  await settle();
+  const canvas = h.get('preev-canvas');
+  const pointer = (type, x, y = 100, id = 1) =>
+    h.emit(canvas, type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, button: 0 });
+  const readout = () => h.get('[data-ohlc]').textContent;
+  const baseline = operational(h);
+  const windowBefore = h.get('preev-v2-high').textContent;
+  pointer('pointerdown', 90);
+  const first = readout();
+  h.fireTimeouts(180);
+  pointer('pointermove', 165, 140);
+  const inspected = readout();
+  assert.notEqual(inspected, first);
+  pointer('pointerup', 165, 140);
+  pointer('pointerleave', 165, 140);
+  assert.equal(readout(), inspected);
+  assert.equal(h.get('preev-v2-high').textContent, windowBefore);
+  assert.deepEqual(operational(h), baseline);
+
+  pointer('pointerdown', 90);
+  pointer('pointerdown', 190, 100, 2);
+  h.fireTimeouts(180);
+  pointer('pointermove', 245, 100, 2);
+  assert.notEqual(h.get('[data-status]').textContent, '40 de 60 candles');
+  pointer('pointerup', 245, 100, 2);
+  pointer('pointerup', 90);
+  assert.deepEqual(operational(h), baseline);
+});
+
+test('clique fixa o OHLC, setas percorrem candles, Esc libera e trackpad desloca a janela', async () => {
+  const h = setup({ chart: 'v2', intercept: url => url.searchParams.get('limit') === '300'
+    ? { ok: true, json: async () => extendedFixture(url.searchParams.get('interval')) } : undefined });
+  await settle();
+  const canvas = h.get('preev-canvas');
+  const readout = () => h.get('[data-ohlc]').textContent;
+  const key = key => h.emit(canvas, 'keydown', { key, preventDefault() {} });
+  const pointer = (type, x) =>
+    h.emit(canvas, type, { pointerId: 1, pointerType: 'mouse', clientX: x, clientY: 100, button: 0 });
+  const latest = readout();
+  pointer('pointermove', 200);
+  const hovered = readout();
+  assert.notEqual(hovered, latest);
+  pointer('pointerdown', 200);
+  pointer('pointerup', 200);
+  pointer('pointermove', 450);
+  assert.equal(readout(), hovered, 'mover o mouse não apaga a seleção fixa');
+  key('ArrowLeft');
+  assert.notEqual(readout(), hovered);
+  key('ArrowRight');
+  assert.equal(readout(), hovered, 'volta exatamente um candle');
+  key('Escape');
+  assert.equal(readout(), latest);
+  const stats = h.get('preev-v2-change').textContent;
+  const count = h.get('[data-status]').textContent;
+  h.emit(canvas, 'wheel', { clientX: 200, clientY: 100, deltaX: -90, deltaY: 0, preventDefault() {} });
+  assert.notEqual(h.get('preev-v2-change').textContent, stats);
+  assert.equal(h.get('[data-status]').textContent, count, 'gesto horizontal não faz zoom');
+});
+
 test('o botão S/R do V2 alterna os níveis originais sem mudar a escala Auto', async () => {
   const h = setup({ chart: 'v2' });
   await settle();
@@ -388,18 +497,20 @@ test('o botão S/R do V2 alterna os níveis originais sem mudar a escala Auto', 
   assert.deepEqual(h.alerts, []);
 });
 
-test('rótulos de S/R usam 14 px somente no V2, sem mudar os níveis', async () => {
+test('rótulos de S/R no V2 usam 14 px no desktop e 12,6 px no mobile, sem mudar os níveis', async () => {
   const v1 = setup({ chart: 'v1' });
   const v2 = setup({ chart: 'v2' });
+  const mobile = setup({ chart: 'v2', width: 390, mobile: true });
   await settle();
-  for (const [h, size] of [[v1, '10px'], [v2, '14px']]) {
+  for (const [h, size] of [[v1, '10px'], [v2, '14px'], [mobile, '12.6px']]) {
     for (const direction of ['S ', 'R ']) {
       const label = h.drawingCalls.find(([op, text]) => op === 'fillText' && String(text).startsWith(direction));
       assert.ok(label, 'rótulo ' + direction);
-      assert.match(label.at(-1), new RegExp('\\b' + size + '\\b'));
+      assert.equal(label.at(-1).split(' ')[1], size);
     }
   }
   assert.deepEqual(plain(v2.context.DynamicSR.getLevels()), plain(v1.context.DynamicSR.getLevels()));
+  assert.deepEqual(plain(mobile.context.DynamicSR.getLevels()), plain(v1.context.DynamicSR.getLevels()));
 });
 
 test('V2 mantém os formatos legados ao criar, ajustar e apagar desenhos', async () => {

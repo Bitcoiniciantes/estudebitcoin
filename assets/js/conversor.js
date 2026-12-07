@@ -1584,13 +1584,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const v2Low = document.getElementById('preev-v2-low');
     const v2Change = document.getElementById('preev-v2-change');
     // Ajuste visual exclusivo dos rótulos S/R no V2.
+    const mobilePointer = window.matchMedia?.('(hover: none) and (pointer: coarse)');
     const srContext = new Proxy(canvas.getContext('2d'), {
       get(target, key) {
         const value = target[key];
         return typeof value === 'function' ? value.bind(target) : value;
       },
       set(target, key, value) {
-        target[key] = key === 'font' ? value.replace(/\b10px\b/, '14px') : value;
+        target[key] = key === 'font' ? value.replace(/\b10px\b/, mobilePointer?.matches ? '12.6px' : '14px') : value;
         return true;
       }
     });
@@ -1630,6 +1631,7 @@ document.addEventListener('DOMContentLoaded', () => {
       fullscreenButton.textContent = document.fullscreenElement === chartWrap ? 'Sair da tela cheia' : 'Tela cheia';
     });
     window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => visualChart.draw());
+    mobilePointer?.addEventListener('change', () => visualChart.draw());
   }
   setInitialDefaults(); // Força Bitcoin para US Dólar no carregamento
   if (visualChart) drawActiveChart();

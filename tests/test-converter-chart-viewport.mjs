@@ -64,6 +64,22 @@ test('novos candles mantêm a janela por timestamps após descarte do buffer', (
   assert.equal(v.visible.at(-1).time, 353);
 });
 
+test('arraste passa do último candle e Agora remove a margem extra', () => {
+  const v = new Viewport('crypto', 390, series);
+  v.pan(v.lastStart + 10);
+  assert.equal(v.slots, 40);
+  assert.equal(v.visible.length, 30);
+  assert.equal(v.visible.at(-1).time, 349);
+  v.append(candle(350));
+  v.replace(series.slice(1).concat(candle(350)));
+  assert.equal(v.start - v.lastStart, 10);
+  assert.equal(v.visible.at(-1).time, 350);
+  v.pan(v.lastStart + 500);
+  assert.ok(v.visible.length > 0, 'a margem não permite perder todos os candles');
+  v.now();
+  assert.equal(v.visible.length, 40);
+});
+
 test('descarte na borda antiga move apenas o mínimo e respeita o modo histórico', () => {
   const v = new Viewport('stock', 450, series);
   v.pan(0);
@@ -103,6 +119,31 @@ test('eventos de ponteiro exercitam pinça, arraste, escala manual e atualizaç�
   const pointer = (event, id, x, y) => canvas.emit(event, { pointerId: id, clientX: x, clientY: y, button: 0 });
   const status = () => controls['[data-status]'].textContent;
   assert.match(status(), /40 de 300/);
+  const bodyX = () => canvasCalls.find(([op]) => op === 'fillRect')[1];
+  const beforeDrag = bodyX();
+  pointer('pointerdown', 1, 100, 150);
+  canvasCalls.length = 0;
+  pointer('pointermove', 1, 104, 150);
+  assert.ok(Math.abs(bodyX() - beforeDrag - 4) < 1e-8, 'o candle acompanha até um arraste menor que meia vela');
+  pointer('pointerup', 1, 104, 150);
+  controls['[data-now]'].emit('click');
+  canvasCalls.length = 0;
+  mounted.draw();
+  const rightBody = () => canvasCalls.filter(([op, , , width]) => op === 'fillRect' && width <= 10).at(-1)[1];
+  const atPresent = rightBody();
+  pointer('pointerdown', 1, 470, 150);
+  canvasCalls.length = 0;
+  pointer('pointermove', 1, 410, 150);
+  assert.ok(rightBody() < atPresent - 50, 'o arraste iniciado no eixo abre espaço à direita');
+  assert.match(status(), /No presente/);
+  assert.equal(controls['[data-scale]'].value, 'auto', 'o gesto horizontal não altera a escala de preços');
+  pointer('pointerup', 1, 410, 150);
+  pointer('pointerdown', 1, 410, 150);
+  canvasCalls.length = 0;
+  pointer('pointermove', 1, 470, 150);
+  assert.ok(Math.abs(rightBody() - atPresent) < 1e-8, 'é possível trazer as velas de volta ao eixo');
+  pointer('pointerup', 1, 470, 150);
+  controls['[data-now]'].emit('click');
   pointer('pointerdown', 1, 100, 150);
   pointer('pointerdown', 2, 200, 150);
   pointer('pointermove', 2, 300, 150);
@@ -120,6 +161,14 @@ test('eventos de ponteiro exercitam pinça, arraste, escala manual e atualizaç�
   pointer('pointermove', 3, 470, 190);
   pointer('pointerup', 3, 470, 190);
   assert.equal(controls['[data-scale]'].value, 'manual');
+  const [axisLow, axisHigh] = axis;
+  const beforeVertical = status();
+  pointer('pointerdown', 5, 200, 120);
+  pointer('pointermove', 5, 201, 155);
+  pointer('pointerup', 5, 201, 155);
+  assert.ok(axis[0] > axisLow, 'arrastar no plot desloca os candles para baixo no modo Manual');
+  assert.ok(Math.abs(axis[1] - axis[0] - (axisHigh - axisLow)) < 1e-8, 'arraste vertical preserva o zoom da escala');
+  assert.equal(status(), beforeVertical, 'arraste vertical preserva a janela temporal');
   controls['[data-now]'].emit('click');
   assert.match(status(), /presente/);
   canvasCalls.length = 0;
