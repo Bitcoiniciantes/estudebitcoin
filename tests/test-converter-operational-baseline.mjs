@@ -484,6 +484,43 @@ test('clique fixa o OHLC, setas percorrem candles, Esc libera e trackpad desloca
   assert.equal(h.get('[data-status]').textContent, count, 'gesto horizontal não faz zoom');
 });
 
+test('vibração curta só na troca de candle por toque e dá prioridade ao alarme', async () => {
+  const h = setup({ chart: 'v2', width: 390, mobile: true });
+  await settle();
+  const canvas = h.get('preev-canvas');
+  const emit = (type, x, pointerType = 'touch') =>
+    h.emit(canvas, type, { pointerId: 1, pointerType, clientX: x, clientY: 100, button: 0 });
+
+  emit('pointermove', 150, 'mouse');
+  emit('pointerdown', 100);
+  emit('pointerup', 100);
+  assert.deepEqual(h.vibration, []);
+  emit('pointerdown', 100);
+  h.fireTimeouts(180);
+  emit('pointermove', 125);
+  assert.deepEqual(h.vibration, [10]);
+  h.advance(60);
+  emit('pointermove', 126);
+  assert.deepEqual(h.vibration, [10], 'continua no mesmo candle');
+  emit('pointermove', 150);
+  emit('pointermove', 175);
+  assert.deepEqual(h.vibration, [10, 10], 'limita toques seguidos muito rápidos');
+  assert.deepEqual(h.alerts, []);
+
+  const engine = h.context.AlertEngine;
+  const { resistance } = h.context.DynamicSR.getLevels();
+  engine.onPriceUpdate('BTC', resistance - 1);
+  engine.onPriceUpdate('BTC', resistance + 1);
+  h.advance(60);
+  emit('pointermove', 200);
+  assert.deepEqual(h.vibration, [10, 10, 200], 'a interação não interrompe o alarme');
+  assert.equal(h.alerts.length, 1);
+  h.advance(200);
+  emit('pointermove', 226);
+  emit('pointerup', 226);
+  assert.deepEqual(h.vibration, [10, 10, 200, 10]);
+});
+
 test('o botão S/R do V2 alterna os níveis originais sem mudar a escala Auto', async () => {
   const h = setup({ chart: 'v2' });
   await settle();

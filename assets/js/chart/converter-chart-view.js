@@ -9,6 +9,9 @@
   const year = new Intl.DateTimeFormat('pt-BR', { year: 'numeric', timeZone: 'UTC' });
   const hour = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
   const TOUCH_INSPECT_MS = 180;
+  const CANDLE_PULSE_MS = 10;
+  const CANDLE_PULSE_INTERVAL_MS = 55;
+  const ALERT_PULSE_GUARD_MS = 250;
 
   function summarize(candles) {
     if (!candles.length) return null;
@@ -93,6 +96,10 @@
     let touchProbe = null;
     let inspectTimer = null;
     let pendingFrame = null;
+    let nextHapticAt = 0;
+    const mobilePointer = root.matchMedia?.('(hover: none) and (pointer: coarse)');
+    function protectAlertPulse() { nextHapticAt = Date.now() + ALERT_PULSE_GUARD_MS; }
+    root.addEventListener?.('PriceAlertTriggered', protectAlertPulse);
     let mode = 'candles';
     let scale = 'auto';
     let nonNegative = false;
@@ -283,6 +290,21 @@
       clearInspect();
       gesture.inspecting = true;
       touchProbe = withinPlot(p);
+      gesture.inspectedTime = probeCandleTime();
+    }
+    function probeCandleTime() {
+      const visible = view.visible;
+      return visible[candleIndex(touchProbe.x, visible.length)]?.time;
+    }
+    function pulseAtCandleChange() {
+      const time = probeCandleTime();
+      if (time == null || time === gesture.inspectedTime) return;
+      gesture.inspectedTime = time;
+      const now = Date.now();
+      if (!mobilePointer?.matches || typeof root.navigator?.vibrate !== 'function' ||
+          root.navigator.userActivation?.hasBeenActive === false || now < nextHapticAt) return;
+      nextHapticAt = now + CANDLE_PULSE_INTERVAL_MS;
+      root.navigator.vibrate(CANDLE_PULSE_MS);
     }
     const geometry = () => {
       const [a, b] = points.values();
@@ -346,6 +368,7 @@
           view.zoom(gesture.count * gesture.distance / distance, gesture.anchor, clamp(center / dataWidth, 0, 1));
         } else if (gesture.inspecting) {
           touchProbe = withinPlot(p);
+          if (e.pointerType === 'touch') pulseAtCandleChange();
         } else {
           const dx = p.x - gesture.p.x;
           const dy = p.y - gesture.p.y;
@@ -462,6 +485,7 @@
       destroy() {
         clearInspect();
         if (pendingFrame != null) root.cancelAnimationFrame?.(pendingFrame);
+        root.removeEventListener?.('PriceAlertTriggered', protectAlertPulse);
         observer.disconnect();
       }
     };
