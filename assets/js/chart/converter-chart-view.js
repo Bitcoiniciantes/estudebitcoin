@@ -232,13 +232,54 @@
         visible.forEach((c, i) => i ? ctx.lineTo(x(i), y(c.close)) : ctx.moveTo(x(i), y(c.close)));
         ctx.stroke();
         ctx.lineWidth = 1;
-      } else visible.forEach((c, i) => {
-        const ink = color(c.close >= c.open ? 'up' : 'down');
-        line(x(i), y(c.high), x(i), y(c.low), ink);
-        const body = Math.max(1, Math.min(10, step * .68));
-        ctx.fillStyle = ink;
-        ctx.fillRect(x(i) - body / 2, y(Math.max(c.open, c.close)), body, Math.max(1, Math.abs(y(c.close) - y(c.open))));
-      });
+      } else {
+        let validCount = 0;
+        let highIdx = -1, lowIdx = -1;
+        let maxHigh = -Infinity, minLow = Infinity;
+        visible.forEach((c, i) => {
+          const cx = x(i);
+          const ink = color(c.close >= c.open ? 'up' : 'down');
+          line(cx, y(c.high), cx, y(c.low), ink);
+          const body = Math.max(1, Math.min(10, step * .68));
+          ctx.fillStyle = ink;
+          ctx.fillRect(cx - body / 2, y(Math.max(c.open, c.close)), body, Math.max(1, Math.abs(y(c.close) - y(c.open))));
+          if (cx >= 0 && cx <= plot && Number.isFinite(c.high) && Number.isFinite(c.low)) {
+            validCount++;
+            if (c.high > maxHigh) { maxHigh = c.high; highIdx = i; }
+            if (c.low < minLow) { minLow = c.low; lowIdx = i; }
+          }
+        });
+        if (validCount >= 2 && highIdx >= 0 && lowIdx >= 0 && maxHigh > minLow) {
+          const markerColor = color('chart-ink') || color('muted');
+          const lineLen = 14;
+          const textGap = 3;
+          const drawExtreme = (idx, price, elbowOffset) => {
+            const tipX = x(idx);
+            const tipY = y(price);
+            const labelY = clamp(tipY + elbowOffset, 10, bottom - 10);
+            const label = formatPrice(price, currency, (high - low) / 5);
+            const measured = typeof ctx.measureText === 'function' ? ctx.measureText(label)?.width : NaN;
+            const textWidth = Number.isFinite(measured) ? measured : label.length * 6.5;
+            const dir = tipX + lineLen + textGap + textWidth > plot - 6 ? -1 : 1;
+            ctx.strokeStyle = markerColor;
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(tipX, tipY);
+            ctx.lineTo(tipX, labelY);
+            ctx.lineTo(tipX + dir * lineLen, labelY);
+            ctx.stroke();
+            ctx.fillStyle = markerColor;
+            ctx.textAlign = dir === 1 ? 'left' : 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, tipX + dir * (lineLen + textGap), labelY);
+          };
+          ctx.save();
+          ctx.font = '11.5px system-ui';
+          drawExtreme(highIdx, maxHigh, -2);
+          drawExtreme(lowIdx, minLow, 2);
+          ctx.restore();
+        }
+      }
       const pinnedIndex = selected ? visible.findIndex(candle => candle.time === selected.time) : -1;
       const pointer = touchProbe || hover;
       const inside = isInPlot(pointer);

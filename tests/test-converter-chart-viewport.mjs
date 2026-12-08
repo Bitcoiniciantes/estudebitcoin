@@ -208,3 +208,86 @@ test('eventos de ponteiro exercitam pinça, arraste, escala manual e atualizaç�
   assert.ok(axis[0] < 0, 'séries sem piso mantêm a faixa original');
   mounted.destroy();
 });
+
+test('marcadores dinâmicos de máxima e mínima nos pavios (Candles vs Linha, pan e flip à esquerda)', () => {
+  const calls = [];
+  const state = { font: '', textAlign: 'start', textBaseline: 'alphabetic' };
+  const context = new Proxy(state, {
+    get(target, name) {
+      if (name in target) return target[name];
+      if (name === 'measureText') return text => ({ width: String(text).length * 7 });
+      if (name === 'save' || name === 'restore') return () => calls.push([name]);
+      return (...args) => calls.push([name, ...args, ...(name === 'fillText' ? [{ font: target.font, textAlign: target.textAlign }] : [])]);
+    },
+    set(target, name, value) { target[name] = value; return true; }
+  });
+  const control = () => {
+    const callbacks = new Map();
+    return {
+      textContent: '', value: '',
+      addEventListener: (name, fn) => callbacks.set(name, fn),
+      emit: (name, event = {}) => callbacks.get(name)?.({ target: null, preventDefault() {}, ...event })
+    };
+  };
+  const canvas = Object.assign(control(), {
+    clientWidth: 500, clientHeight: 320, getContext: () => context,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {}
+  });
+  const controls = Object.fromEntries(['canvas', '[data-ohlc]', '[data-status]', '[data-scale]', '[data-mode]', '[data-now]'].map(key => [key, control()]));
+  controls.canvas = canvas;
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#edf3fc' });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+
+  const base = Date.UTC(2026, 0, 1);
+  // 80 candles: primeiros 40 têm máxima 99000 e mínima 11000; últimos 40 têm máxima 48766.96 (no meio) e mínima 45552.11 (no início)
+  const candles = Array.from({ length: 80 }, (_, i) => {
+    let high = 47000, low = 46500;
+    if (i === 10) high = 99000;
+    if (i === 15) low = 11000;
+    if (i === 45) low = 45552.11;
+    if (i === 58) high = 48766.96;
+    return { time: base + i * 86400000, open: 46700, high, low, close: 46800 };
+  });
+  const mounted = chart.mount({ querySelector: key => controls[key] }, { kind: 'crypto', candles, currency: 'USDT' });
+  const extremeTexts = () => calls.filter(([op, , , , meta]) => op === 'fillText' && meta?.font === '11.5px system-ui');
+
+  // 1. Modo Candles identifica máxima e mínima visíveis (últimos 40 candles)
+  const initial = extremeTexts();
+  assert.deepEqual(initial.map(([, label]) => label), ['48.766,96', '45.552,11']);
+  assert.equal(initial[0][4].textAlign, 'left', 'extremo no meio aponta para a direita');
+
+  // 2. Modo Linha não renderiza marcadores
+  calls.length = 0;
+  mounted.update({ candles, mode: 'line', currency: 'USDT' });
+  assert.deepEqual(extremeTexts(), [], 'modo Linha não desenha rótulos de máxima/mínima');
+
+  // 3. Volta para Candles e faz pan para a esquerda (mostrando candles antigos 0..39)
+  mounted.update({ candles, mode: 'candles', currency: 'USDT' });
+  const pointer = (event, x) => canvas.emit(event, { pointerId: 1, clientX: x, clientY: 150, button: 0 });
+  pointer('pointerdown', 50);
+  pointer('pointermove', 470);
+  calls.length = 0;
+  pointer('pointerup', 470);
+  const afterPan = extremeTexts();
+  assert.deepEqual(afterPan.map(([, label]) => label), ['99.000,00', '11.000,00'], 'pan migra os rótulos para os novos extremos visíveis');
+
+  // 4. Flip automático para a esquerda quando extremo está junto à borda direita
+  const edgeRight = Array.from({ length: 40 }, (_, i) => ({
+    time: base + i * 86400000, open: 100, high: i === 39 ? 250 : 105, low: i === 2 ? 50 : 95, close: 100
+  }));
+  calls.length = 0;
+  mounted.update({ candles: edgeRight, mode: 'candles', currency: 'USD' }, true);
+  const edgeMarkers = extremeTexts();
+  assert.equal(edgeMarkers.length, 2);
+  assert.equal(edgeMarkers[0][1], '250,00');
+  assert.equal(edgeMarkers[0][4].textAlign, 'right', 'extremo próximo à borda direita inverte para a esquerda');
+  assert.equal(edgeMarkers[1][1], '50,00');
+  assert.equal(edgeMarkers[1][4].textAlign, 'left', 'extremo à esquerda permanece apontando para a direita');
+
+  // 5. Proteção contra série plana (maxHigh === minLow) ou < 2 candles
+  calls.length = 0;
+  mounted.update({ candles: [{ time: base, open: 100, high: 100, low: 100, close: 100 }, { time: base + 86400000, open: 100, high: 100, low: 100, close: 100 }], mode: 'candles', currency: 'USD' }, true);
+  assert.deepEqual(extremeTexts(), [], 'não desenha rótulos duplicados quando maxHigh === minLow');
+
+  mounted.destroy();
+});

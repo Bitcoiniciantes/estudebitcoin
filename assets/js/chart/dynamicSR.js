@@ -166,11 +166,10 @@ window.DynamicSR = (function () {
     var yR = priceY(srLevels.resistance);
     var yS = priceY(srLevels.support);
 
-    var prefix = displayCurrency === 'BRL' ? 'R$ ' : displayCurrency === 'BTC' ? '₿ ' : '$ ';
     function fmtPrice(val) {
       if (!Number.isFinite(val)) return '';
-      if (val >= 1e4) return prefix + val.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
-      return prefix + val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      if (val >= 1e4) return val.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+      return val.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     ctx.save();
