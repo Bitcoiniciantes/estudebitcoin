@@ -404,17 +404,27 @@ document.addEventListener('DOMContentLoaded', () => {
     canvas.setAttribute('aria-label', 'Gráfico de tendência de preço no período selecionado');
   }
 
+  const PILL_SHORT_MAP = {
+    '^BVSP': 'IBOV', '^GSPC': 'S&P', '^NDX': 'NDX',
+    'GC=F': 'OURO', 'SI=F': 'PRATA', 'HG=F': 'COBRE', 'BZ=F': 'BRENT'
+  };
+  function pillTicker() {
+    if (!externalAsset) return selectLeft.value;
+    const sym = String(externalAsset.symbol || '').trim().toUpperCase();
+    return PILL_SHORT_MAP[sym] || sym.replace(/\.SA$/, '').replace(/USDT$/, '');
+  }
+
   function syncExternalConverterUi(restoreBtc = false) {
     if (!selectLeft || !selectRight) return;
     const existing = selectLeft.querySelector(`option[value="${EXTERNAL_SELECT_VALUE}"]`);
     if (externalAsset) {
       const option = existing || document.createElement('option');
       option.value = EXTERNAL_SELECT_VALUE;
-      option.textContent = externalAsset.label || externalAsset.symbol;
+      option.textContent = pillTicker();
       if (!existing) selectLeft.appendChild(option);
       selectLeft.value = EXTERNAL_SELECT_VALUE;
       selectRight.value = 'USD';
-      selectLeft.setAttribute('aria-label', `Ativo carregado: ${option.textContent}`);
+      selectLeft.setAttribute('aria-label', `Ativo carregado: ${externalAsset.label || option.textContent}`);
       selectRight.setAttribute('aria-label', 'Moeda de cotação');
       restoreBtcBtn.hidden = false;
       return;
@@ -1585,13 +1595,50 @@ document.addEventListener('DOMContentLoaded', () => {
     const v2Change = document.getElementById('preev-v2-change');
     // Ajuste visual exclusivo dos rótulos S/R no V2.
     const mobilePointer = window.matchMedia?.('(hover: none) and (pointer: coarse)');
+    const darkSchemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const CHART_THEME_KEY = 'estudebitcoin:chart-theme';
+    const MOON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    const SUN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>';
+    const themeToggle = document.getElementById('preev-theme-toggle');
+    const readSavedChartTheme = () => {
+      try {
+        const saved = localStorage.getItem(CHART_THEME_KEY);
+        return saved === 'dark' || saved === 'light' ? saved : null;
+      } catch {
+        return null;
+      }
+    };
+    const applyChartTheme = (theme, { persist = false, redraw = true } = {}) => {
+      const normalized = theme === 'dark' ? 'dark' : 'light';
+      const isDark = normalized === 'dark';
+      chartWrap.dataset.chartTheme = normalized;
+      if (themeToggle) {
+        themeToggle.hidden = false;
+        themeToggle.dataset.theme = normalized;
+        themeToggle.setAttribute('aria-pressed', String(isDark));
+        themeToggle.setAttribute('aria-label', isDark ? 'Ativar modo claro no gráfico' : 'Ativar modo escuro no gráfico');
+        themeToggle.title = isDark ? 'Modo claro (Dia)' : 'Modo escuro (Noite)';
+        themeToggle.innerHTML = isDark ? SUN_ICON : MOON_ICON;
+      }
+      if (persist) {
+        try { localStorage.setItem(CHART_THEME_KEY, normalized); } catch {}
+      }
+      if (redraw && visualChart) visualChart.draw();
+    };
+    applyChartTheme(readSavedChartTheme() || 'dark', { redraw: false });
     const srContext = new Proxy(canvas.getContext('2d'), {
       get(target, key) {
         const value = target[key];
         return typeof value === 'function' ? value.bind(target) : value;
       },
       set(target, key, value) {
-        target[key] = key === 'font' ? value.replace(/\b10px\b/, mobilePointer?.matches ? '12.6px' : '14px') : value;
+        if (key === 'font') {
+          target[key] = value.replace(/\b10px\b/, mobilePointer?.matches ? '12.6px' : '14px');
+        } else if (key === 'fillStyle' && chartWrap.dataset.chartTheme === 'dark') {
+          target[key] = value === 'rgba(255,255,255,0.85)' ? 'rgba(20,30,47,0.88)' : value === '#111' ? '#edf3fc' : value;
+        } else {
+          target[key] = value;
+        }
         return true;
       }
     });
@@ -1630,7 +1677,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('fullscreenchange', () => {
       fullscreenButton.textContent = document.fullscreenElement === chartWrap ? 'Sair da tela cheia' : 'Tela cheia';
     });
-    window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', () => visualChart.draw());
+    themeToggle?.addEventListener('click', () => {
+      const next = chartWrap.dataset.chartTheme === 'dark' ? 'light' : 'dark';
+      applyChartTheme(next, { persist: true, redraw: true });
+    });
+    darkSchemeQuery?.addEventListener('change', () => visualChart.draw());
     mobilePointer?.addEventListener('change', () => visualChart.draw());
   }
   setInitialDefaults(); // Força Bitcoin para US Dólar no carregamento

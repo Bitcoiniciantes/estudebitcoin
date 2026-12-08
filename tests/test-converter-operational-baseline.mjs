@@ -388,7 +388,7 @@ test('gestos de V2 redesenham sem alterar S/R, conversão, desenhos ou alarmes',
   assert.deepEqual(operational(h), before);
 });
 
-test('toque mantém o candle e o preço do nível e só arrasta a partir de 10 px', async () => {
+test('toque simples mostra e some ao soltar; toque duplo fixa o alvo e outro toque desativa', async () => {
   const h = setup({ chart: 'v2', width: 390 });
   await settle();
   const canvas = h.get('preev-canvas');
@@ -406,15 +406,24 @@ test('toque mantém o candle e o preço do nível e só arrasta a partir de 10 p
   const stats = h.get('preev-v2-change').textContent;
   pointer('pointerdown', 100);
   assert.notEqual(readout(), latest, 'o candle já aparece antes de soltar o dedo');
+  assert.ok(h.drawingCalls.some(([op, text, , , , font]) => op === 'fillText' && text === label && font === '600 11px system-ui'));
   pointer('pointermove', 107);
   pointer('pointerup', 107);
   pointer('pointerleave', 107);
-  assert.notEqual(readout(), latest);
+  assert.equal(readout(), latest, 'ao soltar um único toque a mira some');
+  h.advance(120);
+  pointer('pointerdown', 100);
+  pointer('pointerup', 100);
+  pointer('pointerleave', 100);
+  assert.notEqual(readout(), latest, 'toque duplo fixa a mira no alvo');
   assert.ok(readout().includes('H ' + selectedCandle.high.toFixed(2).replace('.', ',')));
   assert.ok(readout().includes('L ' + selectedCandle.low.toFixed(2).replace('.', ',')));
   assert.doesNotMatch(readout(), / · [OC] /);
   assert.equal(h.get('preev-v2-change').textContent, stats);
-  assert.ok(h.drawingCalls.some(([op, text, , , , font]) => op === 'fillText' && text === label && font === '600 11px system-ui'));
+  h.advance(400);
+  pointer('pointerdown', 100);
+  pointer('pointerup', 100);
+  assert.equal(readout(), latest, 'outro toque desativa a mira fixa');
   pointer('pointerdown', 100);
   pointer('pointermove', 132);
   pointer('pointerup', 132);
@@ -423,13 +432,14 @@ test('toque mantém o candle e o preço do nível e só arrasta a partir de 10 p
   assert.equal(readout(), latest);
 });
 
-test('toque mantido percorre candles sem deslocar a janela nem tocar na operação', async () => {
+test('toque mantido percorre candles sem deslocar a janela e some ao soltar', async () => {
   const h = setup({ chart: 'v2', width: 390 });
   await settle();
   const canvas = h.get('preev-canvas');
   const pointer = (type, x, y = 100, id = 1) =>
     h.emit(canvas, type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, button: 0 });
   const readout = () => h.get('[data-ohlc]').textContent;
+  const latest = readout();
   const baseline = operational(h);
   const windowBefore = h.get('preev-v2-high').textContent;
   pointer('pointerdown', 90);
@@ -440,7 +450,7 @@ test('toque mantido percorre candles sem deslocar a janela nem tocar na operaç�
   assert.notEqual(inspected, first);
   pointer('pointerup', 165, 140);
   pointer('pointerleave', 165, 140);
-  assert.equal(readout(), inspected);
+  assert.equal(readout(), latest, 'ao soltar a inspeção a mira desaparece');
   assert.equal(h.get('preev-v2-high').textContent, windowBefore);
   assert.deepEqual(operational(h), baseline);
 
@@ -454,7 +464,7 @@ test('toque mantido percorre candles sem deslocar a janela nem tocar na operaç�
   assert.deepEqual(operational(h), baseline);
 });
 
-test('clique fixa o OHLC, setas percorrem candles, Esc libera e trackpad desloca a janela', async () => {
+test('duplo clique fixa o OHLC, outro clique desativa, setas percorrem candles, Esc libera e trackpad desloca a janela', async () => {
   const h = setup({ chart: 'v2', intercept: url => url.searchParams.get('limit') === '300'
     ? { ok: true, json: async () => extendedFixture(url.searchParams.get('interval')) } : undefined });
   await settle();
@@ -468,13 +478,28 @@ test('clique fixa o OHLC, setas percorrem candles, Esc libera e trackpad desloca
   const hovered = readout();
   assert.notEqual(hovered, latest);
   pointer('pointerdown', 200);
+  assert.equal(readout(), hovered);
+  pointer('pointerup', 200);
+  assert.equal(readout(), latest, 'clique único some ao soltar');
+  h.advance(120);
+  pointer('pointerdown', 200);
   pointer('pointerup', 200);
   pointer('pointermove', 450);
-  assert.equal(readout(), hovered, 'mover o mouse não apaga a seleção fixa');
+  assert.equal(readout(), hovered, 'mover o mouse não apaga a seleção fixa após duplo clique');
   key('ArrowLeft');
   assert.notEqual(readout(), hovered);
   key('ArrowRight');
   assert.equal(readout(), hovered, 'volta exatamente um candle');
+  pointer('pointerdown', 300);
+  pointer('pointerup', 300);
+  assert.equal(readout(), latest, 'outro clique desativa a mira fixa');
+  h.advance(400);
+  pointer('pointerdown', 200);
+  pointer('pointerup', 200);
+  h.advance(100);
+  pointer('pointerdown', 200);
+  pointer('pointerup', 200);
+  assert.equal(readout(), hovered);
   key('Escape');
   assert.equal(readout(), latest);
   const stats = h.get('preev-v2-change').textContent;
@@ -756,4 +781,45 @@ test('ticker interno do V2 acompanha BTC, NVDA e PETR4', async () => {
   assert.equal(ticker(), 'PETR4');
   await settle();
   assert.equal(ticker(), 'PETR4');
+});
+
+test('alternador dia/noite do Conversor V2 inicia escuro, alterna tema/ícone e persiste no localStorage', async () => {
+  const h = setup({ chart: 'v2' });
+  await settle();
+  const wrap = h.context.document.querySelector('.preev__chart-wrap');
+  const toggle = h.get('preev-theme-toggle');
+  assert.equal(wrap.dataset.chartTheme, 'dark');
+  assert.equal(toggle.hidden, false);
+  assert.equal(toggle.dataset.theme, 'dark');
+  assert.match(toggle.innerHTML, /<circle cx="12" cy="12" r="4"/);
+  const callsBefore = h.drawingCalls.length;
+  h.emit(toggle, 'click');
+  assert.equal(wrap.dataset.chartTheme, 'light');
+  assert.equal(toggle.dataset.theme, 'light');
+  assert.match(toggle.innerHTML, /<path d="M21 12\.79/);
+  assert.equal(h.drawings.get('estudebitcoin:chart-theme'), 'light');
+  assert.ok(h.drawingCalls.length > callsBefore, 'alternar tema redesenha o canvas');
+  h.emit(toggle, 'click');
+  assert.equal(wrap.dataset.chartTheme, 'dark');
+  assert.equal(toggle.dataset.theme, 'dark');
+  assert.equal(h.drawings.get('estudebitcoin:chart-theme'), 'dark');
+});
+
+test('pílula do ativo usa ticker curto (META) mantendo título completo e valor interno', async () => {
+  const h = setup({ chart: 'v2' });
+  await settle();
+  const selectLeft = h.get('preev-left-select');
+  let appendedOption = null;
+  selectLeft.appendChild = opt => { appendedOption = opt; };
+  selectLeft.querySelector = () => appendedOption;
+  h.asset({ kind: 'stock', symbol: 'META', label: 'META PLATFORMS' });
+  await settle();
+  assert.equal(appendedOption?.value, '__EXTERNAL_ASSET__');
+  assert.equal(appendedOption?.textContent, 'META');
+  h.asset({ kind: 'stock', symbol: 'PETR4.SA', label: 'Petrobras PN' });
+  await settle();
+  assert.equal(appendedOption?.textContent, 'PETR4');
+  h.asset({ kind: 'stock', symbol: '^BVSP', label: 'Ibovespa' });
+  await settle();
+  assert.equal(appendedOption?.textContent, 'IBOV');
 });

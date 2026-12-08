@@ -8,7 +8,10 @@
   const date = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', timeZone: 'UTC' });
   const year = new Intl.DateTimeFormat('pt-BR', { year: 'numeric', timeZone: 'UTC' });
   const hour = new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+  const MONTHS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const TOUCH_INSPECT_MS = 180;
+  const DOUBLE_TAP_MS = 320;
+  const DOUBLE_TAP_DIST = 28;
   const CANDLE_PULSE_MS = 10;
   const CANDLE_PULSE_INTERVAL_MS = 55;
   const VISUAL_PULSE_MS = 110;
@@ -95,6 +98,7 @@
     const points = new Map();
     let width, height, plot, dataWidth, bottom, currentRange, gesture, hover, selected, manual;
     let touchProbe = null;
+    let lastTap = null;
     let inspectTimer = null;
     let visualPulseTimer = null;
     let pendingFrame = null;
@@ -140,8 +144,11 @@
       const [low, high] = currentRange;
       const span = visible.at(-1).time - visible[0].time;
       const day = 86400000;
-      const intraday = visible.length > 1 && span / (visible.length - 1) < day;
-      const dateFormat = span >= 3 * 365 * day ? year : date;
+      const avgStep = visible.length > 1 ? span / (visible.length - 1) : day;
+      const intraday = avgStep < day;
+      const weeklyOrMore = avgStep >= 7 * day;
+      const multiYear = span >= 3 * 365 * day;
+      const dateFormat = multiYear ? year : date;
       const y = value => bottom - 8 - (value - low) / (high - low) * (bottom - 24);
       dataWidth = plot - Math.min(16, plot * .04);
       const step = dataWidth / view.slots;
@@ -166,26 +173,55 @@
       }
       grid(plot, 0, plot, bottom);
       grid(0, bottom, width, bottom);
-      const ticks = Math.max(2, Math.floor(visible.length * step / 96));
       const tickLabels = new Map();
-      const isDayBoundary = i => i === 0 || Math.floor(visible[i - 1].time / day) !== Math.floor(visible[i].time / day);
-      if (intraday) {
-        let lastX = -Infinity;
+      const utcParts = visible.map(c => {
+        const d = new Date(c.time);
+        return { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate() };
+      });
+      const isYearBoundary = i => i > 0 && utcParts[i - 1].y !== utcParts[i].y;
+      const isMonthBoundary = i => i > 0 && (utcParts[i - 1].m !== utcParts[i].m || utcParts[i - 1].y !== utcParts[i].y);
+      const isDayBoundary = i => i > 0 && (utcParts[i - 1].d !== utcParts[i].d || isMonthBoundary(i));
+      const tryAddTick = (index, label, bold = false, minGap = 54) => {
+        const px = x(index);
+        if (px < 18 || px > dataWidth - 18) return false;
+        if ([...tickLabels.keys()].some(tick => Math.abs(x(tick) - px) < minGap)) return false;
+        tickLabels.set(index, { label, bold });
+        return true;
+      };
+      for (let i = 1; i < visible.length; i++) {
+        if (isYearBoundary(i)) tryAddTick(i, String(utcParts[i].y), true, 48);
+      }
+      if (!multiYear) {
         for (let i = 1; i < visible.length; i++) {
-          if (!isDayBoundary(i) || x(i) < 30 || x(i) > dataWidth - 30 || x(i) - lastX < 70) continue;
-          tickLabels.set(i, date.format(visible[i].time));
-          lastX = x(i);
+          if (isMonthBoundary(i)) tryAddTick(i, MONTHS[utcParts[i].m], true, 44);
         }
       }
-      for (let i = 0; i < ticks; i++) {
-        const index = Math.floor((i + .5) / ticks * visible.length);
-        if ([...tickLabels.keys()].some(tick => Math.abs(x(tick) - x(index)) < 62)) continue;
-        tickLabels.set(index, (intraday && !isDayBoundary(index) ? hour : dateFormat).format(visible[index].time));
+      if (intraday) {
+        for (let i = 1; i < visible.length; i++) {
+          if (isDayBoundary(i)) tryAddTick(i, String(utcParts[i].d), true, 52);
+        }
+      }
+      const fillGap = intraday ? 60 : 54;
+      const ticks = Math.max(2, Math.floor(visible.length * step / fillGap));
+      if (!weeklyOrMore || multiYear || tickLabels.size < 2) {
+        for (let i = 0; i < ticks; i++) {
+          const index = Math.floor((i + .5) / ticks * visible.length);
+          const part = utcParts[index];
+          const label = multiYear ? String(part.y)
+            : weeklyOrMore ? MONTHS[part.m]
+              : intraday ? (isDayBoundary(index) ? String(part.d) : hour.format(visible[index].time))
+                : String(part.d);
+          tryAddTick(index, label, false, fillGap);
+        }
       }
       ctx.textAlign = 'center';
-      for (const [index, label] of tickLabels) {
-        ctx.fillText(label, Math.max(26, Math.min(dataWidth - 26, x(index))), bottom + 20);
+      for (const [index, tick] of tickLabels) {
+        ctx.font = tick.bold ? '600 12.65px system-ui' : '12.65px system-ui';
+        ctx.fillStyle = tick.bold ? (color('chart-ink') || color('muted')) : color('muted');
+        ctx.fillText(tick.label, Math.max(20, Math.min(dataWidth - 20, x(index))), bottom + 20);
       }
+      ctx.font = '12.65px system-ui';
+      ctx.fillStyle = color('muted');
       ctx.textAlign = 'start';
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, plot, bottom); ctx.clip();
@@ -357,7 +393,10 @@
       if (p.y < 0 || p.y >= bottom) return;
       points.set(e.pointerId, p);
       canvas.setPointerCapture(e.pointerId);
-      if (e.pointerType !== 'touch') canvas.focus?.({ preventScroll: true });
+      if (e.pointerType !== 'touch') {
+        canvas.focus?.({ preventScroll: true });
+        if (isInPlot(p)) hover = p;
+      }
       beginGesture();
       if (points.size === 1 && e.pointerType === 'touch' && isInPlot(p)) {
         const pointerId = e.pointerId;
@@ -426,10 +465,31 @@
       if (e.type === 'pointerup' && !wasPinching && !gesture.afterPinch && !gesture.direction && !gesture.axis && navigationEnabled()) {
         const p = position(e);
         const tolerance = e.pointerType === 'touch' ? 10 : 3;
-        if (gesture.inspecting) pinPoint(withinPlot(p));
-        else if (isInPlot(p) && Math.hypot(p.x - gesture.p.x, p.y - gesture.p.y) < tolerance) {
-          pinPoint(touchProbe || gesture.p);
+        if (gesture.inspecting) {
+          lastTap = null;
+        } else if (isInPlot(p) && Math.hypot(p.x - gesture.p.x, p.y - gesture.p.y) < tolerance) {
+          const target = touchProbe || gesture.p;
+          if (selected) {
+            selected = null;
+            hover = null;
+            lastTap = null;
+          } else {
+            const now = Date.now();
+            const isDoubleTap = lastTap && now - lastTap.time <= DOUBLE_TAP_MS &&
+              Math.hypot(target.x - lastTap.x, target.y - lastTap.y) <= DOUBLE_TAP_DIST;
+            if (isDoubleTap) {
+              pinPoint(target);
+              lastTap = null;
+            } else {
+              hover = null;
+              lastTap = { time: now, x: target.x, y: target.y };
+            }
+          }
+        } else {
+          lastTap = null;
         }
+      } else if (e.type === 'pointerup' && (wasPinching || gesture.direction || gesture.axis)) {
+        lastTap = null;
       }
       points.delete(e.pointerId);
       beginGesture(wasPinching);
@@ -449,11 +509,11 @@
     }
     select.addEventListener('change', () => setScale(select.value));
     panel.querySelector('[data-mode]')?.addEventListener('change', e => { mode = e.target.value; draw(); });
-    function goToNow() { selected = null; hover = null; view.now(); }
+    function goToNow() { selected = null; hover = null; lastTap = null; view.now(); }
     panel.querySelector('[data-now]').addEventListener('click', () => { goToNow(); draw(); });
     canvas.addEventListener('keydown', e => {
       canvas.removeAttribute?.('data-pointer-focus');
-      if (e.key === 'Escape') { selected = null; hover = null; }
+      if (e.key === 'Escape') { selected = null; hover = null; lastTap = null; }
       else if (!navigationEnabled() || !view.visible.length) return;
       else if (e.key === 'Home') goToNow();
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -485,6 +545,7 @@
           clearInspect();
           hover = null;
           selected = null;
+          lastTap = null;
           points.clear();
           gesture = null;
           manual = null;

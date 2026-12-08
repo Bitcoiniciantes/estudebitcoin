@@ -325,7 +325,7 @@
     }
     .dark-card .preev__box { height: 52px; }
     .dark-card .preev__val { flex: 1; min-width: 0; font-size: clamp(16px, 2.2vw, 26px); padding: 0 4px; }
-    .dark-card .preev__lbl { flex-shrink: 0; font-size: 14px; width: 78px; }
+    .dark-card .preev__lbl { flex-shrink: 0; font-size: 14px; min-width: 78px; width: auto; padding: 0 12px; box-sizing: border-box; }
         .dark-card .preev__chart-wrap { background: #fff; border-radius: 10px; flex: 0 0 430px !important; height: 430px !important; min-height: 430px !important; margin-bottom: 6px; }
     @media (max-width: 700px) {
       .dark-card .preev__chart-wrap { flex-basis: 330px !important; height: 330px !important; min-height: 330px !important; }
@@ -336,17 +336,29 @@
     .dark-card .preev__stat-item.up { color: #10b981 !important; }
     .dark-card .preev__stat-item.down { color: #ef4444 !important; }
     .dark-card .preev__chart-wrap--v2 {
+      --muted:#a5b4ca; --grid:#2b374a; --up:#28e49d; --down:#ff536a; --accent:#86afff;
+      --chart-surface:#141e2f; --chart-ink:#edf3fc;
+      display:flex; flex-direction:column; background:var(--chart-surface); color:var(--chart-ink);
+    }
+    .dark-card .preev__chart-wrap--v2[data-chart-theme="light"] {
       --muted:#465b74; --grid:#dce5ef; --up:#00985d; --down:#e72846; --accent:#245ed3;
       --chart-surface:#ffffff; --chart-ink:#172338;
-      display:flex; flex-direction:column; background:var(--chart-surface); color:var(--chart-ink);
     }
     .preev__chart-wrap--v2 .preev__chart-bar {
       display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:4px; margin-bottom:4px;
     }
-    .preev__chart-wrap--v2 :is(.preev__chart-type,.preev__draw-control,#preev-sr-toggle) {
+    .preev__chart-wrap--v2 :is(.preev__chart-type,.preev__draw-control,.preev__theme-toggle,#preev-sr-toggle) {
       position:relative; inset:auto; transform:none;
     }
-    .preev__chart-wrap--v2 .preev__draw-control { order:-1; margin-inline-end:auto; }
+    .preev__chart-wrap--v2 .preev__draw-control { order:-2; }
+    .preev__chart-wrap--v2 .preev__theme-toggle:not([hidden]) {
+      order:-1; margin-inline-end:auto; display:inline-flex; align-items:center; justify-content:center;
+      width:26px; height:25px; padding:0; border:1px solid var(--grid); border-radius:5px;
+      background:var(--chart-surface); color:var(--chart-ink); box-shadow:0 2px 8px rgba(0,0,0,.06);
+      transition:border-color .15s, color .15s, background .15s;
+    }
+    .preev__chart-wrap--v2 .preev__theme-toggle:hover { border-color:var(--accent); color:var(--accent); }
+    .preev__chart-wrap--v2 .preev__theme-toggle svg { width:14px; height:14px; display:block; }
     .preev__chart-wrap--v2 .preev__draw-options { top:100%; bottom:auto; }
     .preev__v2-tools:not([hidden]) { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
     .preev__v2-tools :is(button,select) {
@@ -359,7 +371,8 @@
     .preev__v2-info { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; column-gap:10px; }
     .preev__v2-ticker { display:none; }
     .preev__chart-wrap--v2 .preev__v2-ticker {
-      display:block; flex:0 0 auto; text-align:center; color:var(--chart-ink); font:700 14px/20px system-ui,sans-serif;
+      display:block; flex:0 0 auto; text-align:center; color:var(--chart-ink); opacity:.5;
+      font:700 18px/22px system-ui,sans-serif; letter-spacing:.04em;
     }
     .dark-card .preev__footer-content--visual { display:none; }
     .dark-card:has(.preev__chart-wrap--v2) .preev__footer-content--operational { display:none; }
@@ -374,13 +387,186 @@
     .preev__chart-wrap--v2 canvas:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
     .preev__chart-wrap--v2 canvas[data-pointer-focus]:focus { outline:none; }
     .dark-card .preev__chart-wrap--v2:fullscreen { height:100% !important; width:100%; border-radius:0; }
-    @media (prefers-color-scheme: dark) {
-      .dark-card .preev__chart-wrap--v2 {
-        --muted:#a5b4ca; --grid:#2b374a; --up:#28e49d; --down:#ff536a; --accent:#86afff;
-        --chart-surface:#141e2f; --chart-ink:#edf3fc;
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__chart-type {
+      background:rgba(20,30,47,.95); border-color:var(--grid); box-shadow:none;
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__chart-type-btn { color:var(--muted); }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__chart-type-btn:hover { color:var(--chart-ink); }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__chart-type-btn.active {
+      background:#2b374a; color:var(--chart-ink);
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__draw-control > .preev__chart-type-btn,
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) #preev-sr-toggle:not([aria-pressed="true"]) {
+      background:var(--chart-surface); color:var(--chart-ink); border:1px solid var(--grid); box-shadow:none;
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__draw-control > .preev__chart-type-btn.active {
+      background:#2b374a; color:var(--chart-ink); border-color:var(--accent);
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__draw-options {
+      background:var(--chart-surface); border-color:var(--grid); box-shadow:0 4px 14px rgba(0,0,0,.45);
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__draw-options button { color:var(--muted); }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__draw-options button[aria-checked="true"] {
+      background:#2b374a; color:var(--chart-ink);
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__theme-toggle {
+      color:#fbbf24; box-shadow:none;
+    }
+    .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__theme-toggle:hover {
+      border-color:#fbbf24; color:#fde68a;
+    }
+    .dark-card .preev__live-badge { top: 10px; right: 26px; }
+
+    /* ── MOBILE RESPONSIVO (<=768px): navbar, cotações, conversor e toolbar do gráfico ── */
+    @media (max-width: 768px) {
+      body { padding-top: 60px; }
+      .dash-header .dash-header-inner { padding: 8px 0; }
+      .dash-header .dash-logo { margin-left: 4px; font-size: 0.72rem; gap: 5px; white-space: nowrap; }
+      .dash-header .dash-actions { gap: 6px; margin-right: 6px; }
+      .dash-header .dash-actions .dash-termometro-link,
+      .dash-header .dash-actions .dash-termometro-shortcut,
+      .dash-header .dash-actions .dash-tools-link,
+      .dash-header .dash-actions .dash-login-btn,
+      .dash-header .dash-actions .dash-menu-btn {
+        height: 36px;
+        padding: 0 10px;
+        font-size: 12px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        white-space: nowrap;
+        letter-spacing: 0.04em;
+      }
+      .dash-header .dash-actions .dash-menu-btn { gap: 6px; }
+      .dash-header .dash-actions .dash-termometro-link { gap: 5px; }
+      .dash-header .dash-actions .dash-termometro-link::before,
+      .dash-header .dash-actions .dash-menu-btn::before { width: 5px; height: 5px; flex: 0 0 auto; }
+
+      #cotacoes .ticker-foot { margin: 10px 0 8px; line-height: 1.35; position: relative; z-index: 1; }
+      #conversor { scroll-margin-top: 68px; }
+    }
+    @media (max-width: 520px) {
+      body { padding-top: 84px; }
+      .dash-header .dash-header-inner { flex-wrap: wrap; row-gap: 6px; padding: 6px 8px; }
+      .dash-header .dash-logo { margin-left: 0; }
+      .dash-header .dash-actions { width: 100%; justify-content: flex-end; margin-right: 0; }
+      #conversor { scroll-margin-top: 90px; }
+    }
+    @media (max-width: 768px) {
+
+      #conversor .preev__title {
+        order: 0;
+        margin: 0 0 6px;
+        padding: 0;
+        text-align: center;
+      }
+      #conversor .preev__live-badge {
+        position: static;
+        top: auto;
+        right: auto;
+        order: 1;
+        align-self: center;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        margin: 0 0 10px;
+      }
+      #conversor .preev__live-text { display: inline; }
+      #conversor .preev__inputs-row,
+      #conversor .preev__restore-btc,
+      #conversor .preev__chart-wrap,
+      #conversor .preev__footer { order: 2; }
+
+      #conversor .preev__vertical-divider { display: none; }
+      #conversor .preev__inputs-row {
+        display: grid;
+        grid-template-columns: 1fr minmax(92px, auto);
+        gap: 8px;
+        align-items: end;
+      }
+      #conversor .preev__input-field { min-width: 0; }
+      #conversor .preev__box,
+      #conversor .preev__input-field .preev__val,
+      #conversor .preev__val,
+      #conversor .preev__lbl {
+        height: 48px;
+        box-sizing: border-box;
+      }
+      #conversor .preev__val { width: 100%; min-width: 0; font-size: 20px; padding: 0 8px; }
+      #conversor .preev__lbl { width: 100%; min-width: 92px; padding: 0 12px; font-size: 14px; }
+
+      #conversor .preev__chart-wrap--v2 .preev__chart-bar {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+        align-items: center;
+        gap: 6px;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__v2-tools:not([hidden]) {
+        display: contents;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__theme-toggle:not([hidden]) {
+        order: -1;
+        margin-inline-end: 0;
+        height: 32px;
+        width: 32px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__draw-control > .preev__chart-type-btn,
+      #conversor .preev__chart-wrap--v2 #preev-sr-toggle,
+      #conversor .preev__chart-wrap--v2 .preev__v2-tools :is(button, select) {
+        height: 32px;
+        min-height: 32px;
+        padding: 0 10px;
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__chart-type {
+        height: 32px;
+        padding: 2px;
+        display: inline-flex;
+        align-items: center;
+        box-sizing: border-box;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__chart-type .preev__chart-type-btn {
+        height: 100%;
+        padding: 0 10px;
+        font-size: 13px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__v2-tools select[data-scale] {
+        -webkit-appearance: none;
+        appearance: none;
+        margin: 0;
+        height: 32px;
+        line-height: 1;
+        box-sizing: border-box;
+        padding: 0 24px 0 10px;
+        min-width: 82px;
+        max-width: 112px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a5b4ca' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 8px center;
+        background-size: 12px 12px;
+      }
+      #conversor .preev__chart-wrap--v2[data-chart-theme="light"] .preev__v2-tools select[data-scale] {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23465b74' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
       }
     }
-    .dark-card .preev__live-badge { top: 10px; right:sentimento 10px; }
 
     /* Simulador IF — fundo branco */
     .sif__wrap { background: #ffffff; color: #1a1a1a; border-radius: 14px; border: 2px solid #9aa0a6; height: 100%; padding: 12px; }
@@ -1243,6 +1429,7 @@
               <button type="button" data-draw-tool="erase" role="menuitemradio" aria-checked="false">Apagar</button>
             </div>
           </div>
+          <button id="preev-theme-toggle" class="preev__chart-type-btn preev__theme-toggle" type="button" hidden aria-pressed="false" aria-label="Ativar modo escuro no gráfico" title="Modo escuro (Noite)"></button>
           <button id="preev-sr-toggle" class="preev__chart-type-btn" type="button" aria-pressed="false" title="S/R Dinâmico — Suporte e Resistência da última vela fechada">S/R</button>
             <div class="preev__v2-tools" hidden>
               <select data-scale aria-label="Escala de preços"><option value="auto">Auto</option><option value="manual">Manual</option></select>
@@ -1897,9 +2084,9 @@
 <script src="assets/js/risk-engine/risk-portfolio-panel.js?v=4"></script>
 <script src="assets/js/services/alertEngine.js"></script>
 <script src="assets/js/chart/dynamicSR.js"></script>
-<script defer src="assets/js/chart/converter-chart-view.js?v=15"></script>
+<script defer src="assets/js/chart/converter-chart-view.js?v=17"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>
-<script defer src="assets/js/conversor.js?v=24"></script>
+<script defer src="assets/js/conversor.js?v=27"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=31"></script>
 

@@ -181,8 +181,18 @@ test('eventos de ponteiro exercitam pinça, arraste, escala manual e atualizaç�
   }));
   canvasCalls.length = 0;
   mounted.update({ candles: intraday, mode: 'candles', currency: 'USDT' }, true);
-  assert.ok(canvasCalls.some(([op, label]) => op === 'fillText' && /07 de mar/.test(label)),
-    'o eixo marca a virada do dia UTC');
+  assert.ok(canvasCalls.some(([op, label]) => op === 'fillText' && label === '7'),
+    'o eixo marca a virada do dia UTC no formato compacto');
+  const dailyCrossMonth = Array.from({ length: 14 }, (_, i) => ({
+    time: Date.UTC(2026, 10, 27 + i), open: 100, high: 102, low: 99, close: 101
+  }));
+  canvasCalls.length = 0;
+  mounted.update({ candles: dailyCrossMonth, mode: 'candles', currency: 'USDT' }, true);
+  const dailyLabels = canvasCalls.filter(([op]) => op === 'fillText').map(([, label]) => label);
+  assert.ok(dailyLabels.includes('Dez'), 'o eixo diário destaca a virada de mês (Dez)');
+  assert.ok(dailyLabels.some(label => /^\d{1,2}$/.test(label)), 'o eixo diário exibe dias sem zero à esquerda');
+  canvasCalls.length = 0;
+  mounted.update({ candles: intraday, mode: 'candles', currency: 'USDT' }, true);
   const lastBody = canvasCalls.filter(([op]) => op === 'fillRect').at(-1);
   const plotEnd = canvas.clientWidth - 63;
   assert.ok(lastBody[1] + lastBody[3] < plotEnd - 10, 'o último candle termina antes do eixo');
