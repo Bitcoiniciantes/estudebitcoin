@@ -308,20 +308,26 @@ test('V1 e V2 são equivalentes nos seis timeframes, mercados, conversão e sequ
   const v1 = setup({ chart: 'v1', markers: legacyMarkers });
   const v2 = setup({ chart: 'v2', markers: legacyMarkers });
   const both = [v1, v2];
+  const coreOperational = h => {
+    const snap = operational(h);
+    delete snap.markerLines;
+    return snap;
+  };
   await settle();
-  assert.deepEqual(operational(v2), operational(v1));
-  assert.deepEqual(v2.state().markerLines, legacyMarkers);
+  assert.deepEqual(coreOperational(v2), coreOperational(v1));
+  assert.deepEqual(v1.state().markerLines, legacyMarkers);
+  assert.deepEqual(v2.state().markerLines, [], 'V2 ignora marcadores legados incompatíveis');
   for (const tf of Object.keys(timeframes)) {
     for (const h of both) h.tf(tf);
     await settle();
-    assert.deepEqual(operational(v2), operational(v1), tf);
+    assert.deepEqual(coreOperational(v2), coreOperational(v1), tf);
     for (const h of both) {
       const last = h.state().candlesHistory.at(-1);
       const time = tf === '1Y' ? Date.UTC(2024, 11, 1) : last.time;
       h.sockets.at(-1).sendCandle('BTCUSDT', [time, last.open, last.high + 2, last.low, last.close + 1]);
       assert.equal(h.state().candlesHistory.at(-1).close, last.close + 1);
     }
-    assert.deepEqual(operational(v2), operational(v1), tf + ' após WebSocket');
+    assert.deepEqual(coreOperational(v2), coreOperational(v1), tf + ' após WebSocket');
   }
   for (const h of both) {
     h.mode('line'); h.mode('candles');
@@ -331,12 +337,13 @@ test('V1 e V2 são equivalentes nos seis timeframes, mercados, conversão e sequ
     }
     assert.equal(h.alerts.length, 2);
     assert.equal(h.drawings.get('estudebitcoin:markers:pair:BTC:USD'), JSON.stringify(legacyMarkers));
-    assert.ok(h.drawingCalls.some(([op, text]) => op === 'fillText' && text === 'Marcador legado'));
+    const hasLegacyText = h.drawingCalls.some(([op, text]) => op === 'fillText' && text === 'Marcador legado');
+    assert.equal(hasLegacyText, h === v1);
     const input = h.get('preev-right-input');
     input.value = '320';
     h.emit(input, 'input');
   }
-  assert.deepEqual(operational(v2), operational(v1));
+  assert.deepEqual(coreOperational(v2), coreOperational(v1));
   for (const asset of [
     { symbol: 'ETH', pair: 'ETHUSDT', kind: 'crypto' },
     { symbol: 'AAPL', kind: 'stock' },
@@ -604,20 +611,47 @@ test('rótulos de S/R no V2 usam 14 px no desktop e 12,6 px no mobile, sem mudar
   assert.deepEqual(plain(mobile.context.DynamicSR.getLevels()), plain(v1.context.DynamicSR.getLevels()));
 });
 
-test('V2 mantém os formatos legados ao criar, ajustar e apagar desenhos', async () => {
-  const h = setup({ chart: 'v2' });
+test('V2 usa exclusivamente o Raio de Tendência azul (2 cliques), sem submenu legado nem desenhos laranjas', async () => {
+  const legacyMarkers = [
+    { type: 'ray', price: 110, x: .2, endPrice: 140, endX: .6 },
+    { type: 'text', price: 120, x: .4, text: 'Legado laranja' },
+    { type: 'line', price: 130 }
+  ];
+  const h = setup({ chart: 'v2', markers: legacyMarkers });
   await settle();
-  h.tool('ray'); h.click(136, 120); h.click(272, 100);
-  h.tool('text'); h.click(340, 80);
-  const [ray, text] = h.state().markerLines;
-  assert.deepEqual([ray.type, ray.x, ray.endX, text.type, text.text],
-    ['ray', .25, .5, 'text', 'nível de teste']);
-  h.tool('adjust'); h.click(136, 120); h.click(102, 130);
-  assert.equal(h.state().markerLines[0].x, .1875);
-  assert.equal(h.state().markerLines[0].endX, .5);
-  h.tool('erase'); h.click(345, 80);
-  assert.deepEqual(h.state().markerLines.map(marker => marker.type), ['ray']);
-  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:pair:BTC:USD')), h.state().markerLines);
+  // Registros legados no localStorage são ignorados e nunca renderizados em V2
+  assert.deepEqual(h.state().markerLines, []);
+  assert.equal(h.drawingCalls.some(([op, text]) => op === 'fillText' && text === 'Legado laranja'), false);
+
+  // 1 clique em Raio ativa criação direta sem abrir submenu legado
+  const rayBtn = h.get('preev-draw-ray');
+  const hlineBtn = h.get('preev-draw-hline');
+  const clearBtn = h.get('preev-draw-clear');
+  const drawMenu = h.get('preev-draw-options');
+  const canvas = h.get('preev-canvas');
+  h.emit(rayBtn, 'click');
+  assert.equal(drawMenu.hidden, true, 'submenu legado não abre em V2');
+
+  // 2 cliques no canvas criam exatamente 1 raio azul em (t1, p1, t2, p2), mesmo disparando mouseup junto
+  h.emit(canvas, 'pointerdown', { pointerId: 1, pointerType: 'mouse', clientX: 136, clientY: 160, button: 0 });
+  h.click(136, 160);
+  h.emit(canvas, 'pointermove', { pointerId: 1, pointerType: 'mouse', clientX: 272, clientY: 100, button: 0 });
+  h.emit(canvas, 'pointerdown', { pointerId: 1, pointerType: 'mouse', clientX: 272, clientY: 100, button: 0 });
+  h.click(272, 100);
+  // 1 clique em Linha + 1 clique no canvas cria hline e persiste junto com o raio
+  h.emit(hlineBtn, 'click');
+  h.emit(canvas, 'pointerdown', { pointerId: 1, pointerType: 'mouse', clientX: 200, clientY: 130, button: 0 });
+  const saved = h.state().markerLines;
+  assert.deepEqual(saved.map(d => d.type), ['ray', 'hline']);
+  assert.equal(saved[0].color, '#2962ff');
+  assert.ok([saved[0].t1, saved[0].p1, saved[0].t2, saved[0].p2].every(Number.isFinite));
+  assert.ok(Number.isFinite(saved[1].price));
+  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:pair:BTC:USD')), saved);
+  // Apagar remove primeiro o selecionado (hline) e depois limpa o restante
+  h.emit(clearBtn, 'click');
+  assert.deepEqual(h.state().markerLines.map(d => d.type), ['ray']);
+  h.emit(clearBtn, 'click');
+  assert.deepEqual(h.state().markerLines, []);
 });
 
 for (const chart of ['v1', 'v2']) test(chart + ' rejeita HTTP atrasado e sockets anteriores em A → B → A', async () => {

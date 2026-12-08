@@ -291,3 +291,173 @@ test('marcadores dinâmicos de máxima e mínima nos pavios (Candles vs Linha, p
 
   mounted.destroy();
 });
+
+test('Raio de Tendência TradingView: 2 cliques em (t,p), estabilidade pan/zoom/escala Y, clip off-screen, arraste e Delete', () => {
+  const calls = [];
+  const state = { font: '', textAlign: 'start', textBaseline: 'alphabetic', strokeStyle: '', fillStyle: '', lineWidth: 1 };
+  const context = new Proxy(state, {
+    get(target, name) {
+      if (name in target) return target[name];
+      if (name === 'measureText') return text => ({ width: String(text).length * 7 });
+      return (...args) => calls.push([name, ...args, ...(name === 'stroke' ? [target.strokeStyle] : [])]);
+    },
+    set(target, name, value) { target[name] = value; return true; }
+  });
+  const control = () => {
+    const callbacks = new Map();
+    return {
+      textContent: '', value: '', style: {},
+      addEventListener: (name, fn) => callbacks.set(name, fn),
+      emit: (name, event = {}) => callbacks.get(name)?.({ target: null, preventDefault() {}, ...event })
+    };
+  };
+  const canvas = Object.assign(control(), {
+    clientWidth: 500, clientHeight: 320, getContext: () => context,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }), setPointerCapture() {}, focus() {}
+  });
+  const controls = Object.fromEntries(['canvas', '[data-ohlc]', '[data-status]', '[data-scale]', '[data-mode]', '[data-now]'].map(key => [key, control()]));
+  controls.canvas = canvas;
+  globalThis.getComputedStyle = () => ({ getPropertyValue: name => name === '--chart-surface' ? '#141e2f' : '#edf3fc' });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+
+  const savedSnapshots = [];
+  const base = Date.UTC(2026, 0, 1);
+  // 80 candles com gap de fim de semana simulado a cada 5 barras
+  let tCursor = base;
+  const candles = Array.from({ length: 80 }, (_, i) => {
+    if (i > 0) tCursor += (i % 5 === 0 ? 3 : 1) * 86400000;
+    return { time: tCursor, open: 100 + i, high: 110 + i, low: 90 + i, close: 105 + i };
+  });
+  const mounted = chart.mount({ querySelector: key => controls[key] }, {
+    kind: 'crypto', candles, currency: 'USD',
+    onRaysChange: next => savedSnapshots.push(next)
+  });
+  const ptr = (event, x, y, id = 1) => canvas.emit(event, { pointerId: id, pointerType: 'mouse', clientX: x, clientY: y, button: 0 });
+
+  // 1. Criação em 2 cliques gera { id, type: 'ray', t1, p1, t2, p2, color } e encerra modo criação
+  mounted.setRayCreateMode(true);
+  assert.equal(mounted.isRayCreateMode(), true);
+  ptr('pointerdown', 100, 200);
+  ptr('pointermove', 220, 120);
+  ptr('pointerdown', 220, 120);
+  assert.equal(mounted.isRayCreateMode(), false, '2º clique encerra modo criação');
+  const [ray] = mounted.getRays();
+  assert.equal(ray.type, 'ray');
+  assert.equal(ray.color, '#2962ff');
+  assert.ok([ray.t1, ray.p1, ray.t2, ray.p2].every(Number.isFinite));
+  assert.ok(ray.t2 > ray.t1 && ray.p2 > ray.p1);
+  const projBefore = mounted.projectRay(ray);
+  assert.ok(projBefore.endX > 500, 'raio estende infinitamente na direção A -> B');
+  assert.ok(Math.abs(projBefore.x1 - 100) < 1 && Math.abs(projBefore.y1 - 200) < 1);
+
+  // 2. Estabilidade após pan horizontal, zoom horizontal e escala Y manual (dados t1/p1/t2/p2 imutáveis, projeção acompanha)
+  const snapshotBefore = { ...ray };
+  canvas.emit('wheel', { clientX: 250, clientY: 150, deltaY: -120, deltaX: 0 }); // zoom in
+  const projAfterZoom = mounted.projectRay(mounted.getRays()[0]);
+  assert.notEqual(Math.round(projAfterZoom.x1), Math.round(projBefore.x1), 'zoom reprojeta x1');
+  // Escala Y manual via arraste no eixo Y (x = 470 >= plot)
+  ptr('pointerdown', 470, 80);
+  ptr('pointermove', 470, 160);
+  ptr('pointerup', 470, 160);
+  assert.equal(controls['[data-scale]'].value, 'manual');
+  const projAfterYScale = mounted.projectRay(mounted.getRays()[0]);
+  assert.notEqual(Math.round(projAfterYScale.y1), Math.round(projAfterZoom.y1), 'escala Y manual reprojeta y1');
+  assert.deepEqual(mounted.getRays()[0], snapshotBefore, 'coordenadas de dados permanecem idênticas');
+
+  // 3. Âncora A fora da área visível à esquerda: continua renderizando com clipping na área plotável
+  controls['[data-now]'].emit('click'); // volta ao presente com zoom atual
+  mounted.setRays([{ id: 'offscreen', type: 'ray', t1: candles[5].time, p1: 100, t2: candles[65].time, p2: 160, color: '#2962ff' }]);
+  const offProj = mounted.projectRay(mounted.getRays()[0]);
+  assert.ok(offProj.x1 < 0, 'âncora A está fora da área visível à esquerda');
+  calls.length = 0;
+  mounted.draw();
+  assert.ok(calls.some(([op]) => op === 'clip'), 'desenho do raio é recortado na área plotável');
+  assert.ok(calls.some(([op, stroke]) => op === 'stroke' && stroke === '#2962ff'), 'raio continua renderizando mesmo com A fora da tela');
+
+  // 4. Edição por arraste da âncora B, arraste paralelo do corpo e exclusão via Delete
+  mounted.setRays([snapshotBefore]);
+  controls['[data-scale]'].value = 'auto';
+  controls['[data-scale]'].emit('change');
+  controls['[data-now]'].emit('click');
+  const beforeEdit = mounted.getRays()[0];
+  const pEdit = mounted.projectRay(beforeEdit);
+  // Arrastar âncora B
+  ptr('pointerdown', pEdit.x2, pEdit.y2);
+  ptr('pointermove', pEdit.x2 + 30, pEdit.y2 - 20);
+  ptr('pointerup', pEdit.x2 + 30, pEdit.y2 - 20);
+  const afterAnchorB = mounted.getRays()[0];
+  assert.equal(afterAnchorB.t1, beforeEdit.t1, 'arrastar B não move A');
+  assert.equal(afterAnchorB.p1, beforeEdit.p1);
+  assert.ok(afterAnchorB.t2 > beforeEdit.t2 && afterAnchorB.p2 > beforeEdit.p2, 'âncora B atualizada em dados');
+
+  // Arrastar o corpo do raio em paralelo
+  const pMid = mounted.projectRay(afterAnchorB);
+  const midX = (pMid.x1 + pMid.x2) / 2;
+  const midY = (pMid.y1 + pMid.y2) / 2;
+  const origDeltaP = afterAnchorB.p2 - afterAnchorB.p1;
+  ptr('pointerdown', midX, midY);
+  ptr('pointermove', midX + 20, midY - 15);
+  ptr('pointerup', midX + 20, midY - 15);
+  const afterBody = mounted.getRays()[0];
+  assert.ok(afterBody.p1 > afterAnchorB.p1 && afterBody.p2 > afterAnchorB.p2, 'corpo move A e B juntos');
+  assert.ok(Math.abs((afterBody.p2 - afterBody.p1) - origDeltaP) < 1e-6, 'arraste paralelo preserva inclinação de preço');
+
+  // Excluir raio selecionado via Delete
+  assert.equal(mounted.getSelectedRayId(), afterBody.id);
+  canvas.emit('keydown', { key: 'Delete' });
+  assert.deepEqual(mounted.getRays(), [], 'Delete remove o raio selecionado');
+  assert.ok(savedSnapshots.length >= 3, 'persistência acionada na criação, edição e exclusão');
+
+  // 5. setRays ignora registros legados incompatíveis (sem t1/p1/t2/p2 ou não-ray) e nunca desenha laranja
+  calls.length = 0;
+  mounted.setRays([
+    { type: 'ray', x: .2, price: 110, endX: .6, endPrice: 140 },
+    { type: 'text', x: .4, price: 120, text: 'legado' },
+    { type: 'line', price: 130 }
+  ]);
+  assert.deepEqual(mounted.getRays(), [], 'registros legados sem t1/p1/t2/p2 são filtrados');
+  assert.equal(calls.some(([op, stroke]) => op === 'stroke' && stroke === '#f7931a'), false, 'zero traço laranja legado');
+
+  // 6. Ferramenta Linha horizontal (1 clique), etiqueta Y, arraste vertical e prioridade de hit-test (ray > hline)
+  mounted.setDrawMode('hline');
+  assert.equal(mounted.getDrawMode(), 'hline');
+  ptr('pointermove', 200, 140);
+  const savesBeforeHline = savedSnapshots.length;
+  ptr('pointerdown', 200, 140);
+  assert.equal(mounted.getDrawMode(), null, '1 clique conclui a Linha horizontal');
+  assert.equal(savedSnapshots.length, savesBeforeHline + 1);
+  const [hline] = mounted.getDrawings();
+  assert.equal(hline.type, 'hline');
+  assert.ok(Number.isFinite(hline.price));
+  // Arraste vertical atualiza price somente persistindo no pointerup
+  const savesBeforeDrag = savedSnapshots.length;
+  ptr('pointerdown', 200, 140);
+  ptr('pointermove', 200, 100);
+  assert.equal(savedSnapshots.length, savesBeforeDrag, 'não grava durante pointermove');
+  ptr('pointerup', 200, 100);
+  assert.equal(savedSnapshots.length, savesBeforeDrag + 1, 'persiste apenas no pointerup');
+  assert.ok(mounted.getDrawings()[0].price > hline.price, 'arraste para cima aumenta o preço da hline');
+
+  // 7. Cancelamento por clique direito (contextmenu) compatível com tela cheia
+  mounted.setDrawMode('ray');
+  ptr('pointerdown', 120, 180);
+  canvas.emit('contextmenu');
+  assert.equal(mounted.getDrawMode(), null, 'clique direito cancela criação em andamento');
+
+  // 8. Delete/Backspace ignorado em campos editáveis (INPUT)
+  const countBeforeEditKey = mounted.getDrawings().length;
+  canvas.emit('keydown', { key: 'Delete', target: { tagName: 'INPUT' } });
+  assert.equal(mounted.getDrawings().length, countBeforeEditKey, 'Delete em INPUT não apaga desenho');
+
+  // 9. Trava mobile / touch: pointerType === 'touch' e innerWidth <= 768 bloqueiam criação mantendo leitura
+  mounted.setDrawMode('hline');
+  canvas.emit('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 200, clientY: 160, button: 0 });
+  assert.equal(mounted.getDrawings().length, countBeforeEditKey, 'toque não cria desenho');
+  const prevWidth = globalThis.innerWidth;
+  globalThis.innerWidth = 768;
+  mounted.setDrawMode('ray');
+  assert.equal(mounted.getDrawMode(), null, 'largura <= 768px bloqueia modo criação');
+  globalThis.innerWidth = prevWidth;
+
+  mounted.destroy();
+});

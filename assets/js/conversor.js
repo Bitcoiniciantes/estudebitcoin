@@ -183,11 +183,19 @@ document.addEventListener('DOMContentLoaded', () => {
     return `estudebitcoin:markers:${key}`;
   }
 
+  function isDataRay(marker) {
+    return (marker?.type === 'ray' && [marker.t1, marker.p1, marker.t2, marker.p2].every(Number.isFinite)) ||
+      (marker?.type === 'hline' && Number.isFinite(marker.price));
+  }
   function isValidMarker(marker) {
+    if (isDataRay(marker)) return true;
     if (!Number.isFinite(marker?.price) || marker.price <= 0) return false;
     if (marker?.type === 'text') return typeof marker.text === 'string' && marker.text.trim().length > 0 && Number.isFinite(marker.x) && marker.x >= 0 && marker.x <= 1;
     if (marker?.type === 'ray') return Number.isFinite(marker.x) && Number.isFinite(marker.endX) && Number.isFinite(marker.endPrice) && marker.x >= 0 && marker.x <= 1 && marker.endX >= 0 && marker.endX <= 1 && marker.endPrice > 0 && Math.abs(marker.endX - marker.x) >= 0.01;
     return !marker?.type || marker.type === 'line';
+  }
+  function syncRaysToVisualChart() {
+    visualChart?.setRays?.(markerLines.filter(isDataRay));
   }
   function saveMarkers() {
     try {
@@ -202,9 +210,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const raw = localStorage.getItem(markerStorageKey());
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) markerLines = parsed.filter(isValidMarker);
+        if (Array.isArray(parsed)) markerLines = parsed.filter(visualChart ? isDataRay : isValidMarker);
       }
     } catch (err) { /* localStorage indisponível */ }
+    syncRaysToVisualChart();
     renderBaseChart();
     void pullPublicMarkers(true);
   }
@@ -243,9 +252,10 @@ document.addEventListener('DOMContentLoaded', () => {
         if (assetKey !== markerStorageKey()) return;
         const updatedAt = Number(data?.updatedAt) || 0;
         if (!updatedAt || updatedAt <= lastPublicMarkerUpdate) return;
-        markerLines = Array.isArray(data.markers) ? data.markers.filter(isValidMarker) : [];
+        markerLines = Array.isArray(data.markers) ? data.markers.filter(visualChart ? isDataRay : isValidMarker) : [];
         lastPublicMarkerUpdate = updatedAt;
         saveMarkers();
+        syncRaysToVisualChart();
         renderBaseChart();
       } catch (err) {
         console.warn('Public marker sync error', err);
@@ -1023,6 +1033,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ctx.fillStyle = '#111111'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, x + 5, yClamped); return;
       }
       if (marker.type === 'ray') {
+        if (isDataRay(marker)) return;
         const ray = rayGeometry(marker); if (!ray) return;
         ctx.save(); ctx.beginPath(); ctx.rect(0, 0, plotW, h); ctx.clip(); ctx.strokeStyle = '#f7931a'; ctx.lineWidth = 2; ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(ray.startX, ray.startY); ctx.lineTo(ray.edgeX, ray.edgeY); ctx.stroke();
         const angle = Math.atan2(ray.edgeY - ray.startY, ray.edgeX - ray.startX); ctx.fillStyle = '#f7931a'; ctx.beginPath(); ctx.moveTo(ray.edgeX, ray.edgeY); ctx.lineTo(ray.edgeX - 10 * Math.cos(angle - Math.PI / 6), ray.edgeY - 10 * Math.sin(angle - Math.PI / 6)); ctx.lineTo(ray.edgeX - 10 * Math.cos(angle + Math.PI / 6), ray.edgeY - 10 * Math.sin(angle + Math.PI / 6)); ctx.closePath(); ctx.fill();
@@ -1223,7 +1234,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function handleChartClick(evt) {
-    if (!markerMode || !chartState) return;
+    if (visualChart || !markerMode || !chartState) return;
     const now = Date.now();
     if (evt.type === 'mouseup' && now - lastTouchMarkerAt < 750) return;
     if (evt.type === 'touchend') lastTouchMarkerAt = now;
@@ -1543,6 +1554,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (drawToggleBtn) drawToggleBtn.addEventListener('click', () => {
     hideTooltip();
+    if (visualChart) {
+      markerMode = false;
+      markerDraft = null;
+      setDrawMenu(false);
+      visualChart.setRayCreateMode(!visualChart.isRayCreateMode());
+      return;
+    }
     if (markerMode) {
       markerMode = false;
       markerDraft = null;
@@ -1556,7 +1574,18 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   drawToolBtns.forEach(button => button.addEventListener('click', () => {
-    setDrawingTool(button.dataset.drawTool || 'line');
+    const tool = button.dataset.drawTool || 'line';
+    if (visualChart) {
+      setDrawMenu(false);
+      if (tool === 'erase') {
+        visualChart.setRayCreateMode(false);
+        if (!visualChart.deleteSelectedRay?.()) visualChart.clearRays?.();
+      } else if (tool === 'ray') {
+        visualChart.setRayCreateMode(true);
+      }
+      return;
+    }
+    setDrawingTool(tool);
     markerMode = true;
     markerDraft = null;
     drawToggleBtn?.classList.add('active');
@@ -1664,6 +1693,30 @@ document.addEventListener('DOMContentLoaded', () => {
     visualChart = window.ConverterChartView.mount(chartWrap, {
       kind: 'crypto', candles: [], currency: '', limit: CRYPTO_VISUAL_LIMIT, axisWidth: AXIS_W, compact: true,
       navigationEnabled: () => !markerMode,
+      onDrawingsChange(nextDrawings) {
+        markerLines = nextDrawings;
+        saveMarkers();
+        void pushPublicMarkers();
+      },
+      onDrawModeChange(activeMode) {
+        const rayBtn = document.getElementById('preev-draw-ray');
+        const hlineBtn = document.getElementById('preev-draw-hline');
+        if (rayBtn) {
+          const isRay = activeMode === 'ray';
+          rayBtn.classList.toggle('active', isRay);
+          rayBtn.setAttribute('aria-pressed', String(isRay));
+        }
+        if (hlineBtn) {
+          const isHline = activeMode === 'hline';
+          hlineBtn.classList.toggle('active', isHline);
+          hlineBtn.setAttribute('aria-pressed', String(isHline));
+        }
+        if (drawToggleBtn) {
+          drawToggleBtn.classList.toggle('active', Boolean(activeMode));
+          drawToggleBtn.setAttribute('aria-pressed', String(Boolean(activeMode)));
+        }
+        setDrawMenu(false);
+      },
       onWindowStats(stats, currency) {
         const change = stats?.change;
         const direction = change == null ? '' : change < 0 ? 'down' : 'up';
@@ -1675,7 +1728,6 @@ document.addEventListener('DOMContentLoaded', () => {
       },
       overlay({ width, bottom, low, high, y }) {
         chartState = { w: width, h: bottom, mode: chartMode, min: low, range: high - low, priceY: y };
-        drawMarkers();
         drawLivePrice();
         const sr = window.DynamicSR?.getLevels();
         if (sr?.symbol === getSRSymbol() && sr?.timeframe === activeTimeframe) {
@@ -1865,6 +1917,38 @@ document.addEventListener('DOMContentLoaded', () => {
     themeToggle?.addEventListener('click', () => {
       const next = chartWrap.dataset.chartTheme === 'dark' ? 'light' : 'dark';
       applyChartTheme(next, { persist: true, redraw: true });
+    });
+    const drawRayBtn = document.getElementById('preev-draw-ray');
+    const drawHlineBtn = document.getElementById('preev-draw-hline');
+    const drawClearBtn = document.getElementById('preev-draw-clear');
+    drawRayBtn?.addEventListener('click', () => {
+      hideTooltip();
+      visualChart.setDrawMode(visualChart.getDrawMode() === 'ray' ? null : 'ray');
+    });
+    drawHlineBtn?.addEventListener('click', () => {
+      hideTooltip();
+      visualChart.setDrawMode(visualChart.getDrawMode() === 'hline' ? null : 'hline');
+    });
+    drawClearBtn?.addEventListener('click', () => {
+      hideTooltip();
+      visualChart.setDrawMode(null);
+      if (!visualChart.deleteSelectedDrawing()) visualChart.clearDrawings();
+    });
+    const isEditableField = el => {
+      if (!el) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+    };
+    canvas.addEventListener('pointerdown', () => {
+      if (visualChart?.getDrawMode?.()) setDrawMenu(false);
+    });
+    document.addEventListener('keydown', e => {
+      if (isEditableField(e.target) || isEditableField(document.activeElement)) return;
+      if (e.key === 'Escape' && visualChart?.getDrawMode?.()) {
+        visualChart.setDrawMode(null);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && visualChart?.getSelectedDrawingId?.()) {
+        if (visualChart.deleteSelectedDrawing()) e.preventDefault();
+      }
     });
     darkSchemeQuery?.addEventListener('change', () => visualChart.draw());
     mobilePointer?.addEventListener('change', () => visualChart.draw());

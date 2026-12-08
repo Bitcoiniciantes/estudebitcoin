@@ -87,7 +87,11 @@
     }
   }
 
-  function mount(panel, { kind, candles, currency, limit, axisWidth, overlay, onWindowStats, compact = false, navigationEnabled = () => true }) {
+  function mount(panel, {
+    kind, candles, currency, limit, axisWidth, overlay, onWindowStats,
+    onRaysChange, onRayCreateModeChange, onDrawingsChange, onDrawModeChange,
+    compact = false, navigationEnabled = () => true
+  }) {
     const canvas = panel.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const readout = panel.querySelector('[data-ohlc]');
@@ -103,6 +107,20 @@
     let visualPulseTimer = null;
     let pendingFrame = null;
     let nextHapticAt = 0;
+    let drawings = [];
+    let drawMode = null; // null | 'ray' | 'hline'
+    let rayDraft = null;
+    let rayPreview = null;
+    let hlinePreviewPrice = null;
+    let selectedDrawingId = null;
+    let hoveredDrawingId = null;
+    let drawingDrag = null;
+    let drawingSeq = 0;
+    const RAY_COLOR = '#2962ff';
+    const HLINE_COLOR = RAY_COLOR;
+    const RAY_ANCHOR_HIT = 10;
+    const RAY_BODY_HIT = 7;
+    const HLINE_HIT = 7;
     const mobilePointer = root.matchMedia?.('(hover: none) and (pointer: coarse)');
     function protectAlertPulse() { nextHapticAt = Date.now() + ALERT_PULSE_GUARD_MS; }
     root.addEventListener?.('PriceAlertTriggered', protectAlertPulse);
@@ -116,6 +134,161 @@
       if (key === lastStatsKey) return;
       lastStatsKey = key;
       onWindowStats(stats, currency);
+    }
+    function medianBarMs() {
+      const arr = view.candles;
+      if (arr.length < 2) return 86400000;
+      const diffs = [];
+      const limitN = Math.min(arr.length - 1, 60);
+      for (let i = arr.length - limitN; i < arr.length; i++) {
+        const d = arr[i].time - arr[i - 1].time;
+        if (d > 0) diffs.push(d);
+      }
+      if (!diffs.length) return 86400000;
+      diffs.sort((a, b) => a - b);
+      return diffs[Math.floor(diffs.length / 2)];
+    }
+    function timeToBarIndex(t) {
+      const arr = view.candles;
+      const n = arr.length;
+      if (!n) return 0;
+      if (n === 1) return (t - arr[0].time) / 86400000;
+      const barMs = medianBarMs();
+      if (t <= arr[0].time) return (t - arr[0].time) / barMs;
+      if (t >= arr[n - 1].time) return (n - 1) + (t - arr[n - 1].time) / barMs;
+      let lo = 0, hi = n - 1;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (arr[mid].time <= t) lo = mid;
+        else hi = mid;
+      }
+      const span = arr[lo + 1].time - arr[lo].time;
+      return span > 0 ? lo + (t - arr[lo].time) / span : lo;
+    }
+    function barIndexToTime(barIdx) {
+      const arr = view.candles;
+      const n = arr.length;
+      if (!n) return Date.now();
+      const barMs = medianBarMs();
+      if (n === 1 || barIdx <= 0) return Math.round(arr[0].time + barIdx * barMs);
+      if (barIdx >= n - 1) return Math.round(arr[n - 1].time + (barIdx - (n - 1)) * barMs);
+      const lo = Math.floor(barIdx);
+      const frac = barIdx - lo;
+      return Math.round(arr[lo].time + frac * (arr[lo + 1].time - arr[lo].time));
+    }
+    function currentStep() {
+      return view.slots > 0 && dataWidth > 0 ? dataWidth / view.slots : 1;
+    }
+    function timeToX(t) {
+      return (timeToBarIndex(t) - view.start + .5) * currentStep();
+    }
+    function xToBarIndex(px) {
+      return view.start + px / currentStep() - .5;
+    }
+    function xToTime(px) {
+      return barIndexToTime(xToBarIndex(px));
+    }
+    function priceToY(p) {
+      if (!currentRange || !bottom) return NaN;
+      const [low, high] = currentRange;
+      return bottom - 8 - (p - low) / (high - low) * (bottom - 24);
+    }
+    function yToPrice(py) {
+      if (!currentRange || !bottom) return NaN;
+      const [low, high] = currentRange;
+      const val = low + (high - low) * ((bottom - 8 - py) / (bottom - 24));
+      return nonNegative ? Math.max(0, val) : val;
+    }
+    function projectRay(ray) {
+      if (!ray || !view.candles.length || !currentRange || !plot || !bottom) return null;
+      const x1 = timeToX(ray.t1), y1 = priceToY(ray.p1);
+      const x2 = timeToX(ray.t2), y2 = priceToY(ray.p2);
+      if (![x1, y1, x2, y2].every(Number.isFinite)) return null;
+      const dx = x2 - x1, dy = y2 - y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-4) return { x1, y1, x2, y2, endX: x2, endY: y2, degenerate: true };
+      const reach = Math.max(plot, bottom, Math.abs(x1), Math.abs(y1)) * 4 + 4000;
+      const ux = dx / len, uy = dy / len;
+      return { x1, y1, x2, y2, endX: x1 + ux * reach, endY: y1 + uy * reach, ux, uy, degenerate: false };
+    }
+    function distPointToRay(px, py, x1, y1, ux, uy) {
+      const vx = px - x1, vy = py - y1;
+      const proj = vx * ux + vy * uy;
+      if (proj < 0) return Math.hypot(vx, vy);
+      return Math.hypot(vx - proj * ux, vy - proj * uy);
+    }
+    function isEditableElement(el) {
+      if (!el) return false;
+      const tag = String(el.tagName || '').toUpperCase();
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
+    }
+    function isDrawingInteractionBlocked(e) {
+      if (e?.pointerType === 'touch') return true;
+      if (typeof root.innerWidth === 'number' && root.innerWidth <= 768) return true;
+      return false;
+    }
+    function hitTestDrawing(p) {
+      if (!p || !isInPlot(p) || !drawings.length) return null;
+      // Prioridade: âncoras A/B do raio > corpo do raio > linha horizontal
+      for (let i = drawings.length - 1; i >= 0; i--) {
+        const d = drawings[i];
+        if (d.type !== 'ray') continue;
+        const proj = projectRay(d);
+        if (!proj) continue;
+        if (Math.hypot(p.x - proj.x1, p.y - proj.y1) <= RAY_ANCHOR_HIT) return { id: d.id, index: i, kind: 'ray', part: 'a' };
+        if (Math.hypot(p.x - proj.x2, p.y - proj.y2) <= RAY_ANCHOR_HIT) return { id: d.id, index: i, kind: 'ray', part: 'b' };
+        if (!proj.degenerate && distPointToRay(p.x, p.y, proj.x1, proj.y1, proj.ux, proj.uy) <= RAY_BODY_HIT) {
+          return { id: d.id, index: i, kind: 'ray', part: 'body' };
+        }
+      }
+      for (let i = drawings.length - 1; i >= 0; i--) {
+        const d = drawings[i];
+        if (d.type !== 'hline') continue;
+        const py = priceToY(d.price);
+        if (Number.isFinite(py) && Math.abs(p.y - py) <= HLINE_HIT) {
+          return { id: d.id, index: i, kind: 'hline', part: 'hline' };
+        }
+      }
+      return null;
+    }
+    function setCursor(value) {
+      if (canvas.style) canvas.style.cursor = value;
+    }
+    function notifyDrawings() {
+      const snapshot = drawings.map(d => ({ ...d }));
+      onDrawingsChange?.(snapshot);
+      onRaysChange?.(snapshot);
+    }
+    function setDrawMode(modeName) {
+      const next = (modeName === 'ray' || modeName === 'hline') && !isDrawingInteractionBlocked() ? modeName : null;
+      drawMode = next;
+      rayDraft = null;
+      rayPreview = null;
+      hlinePreviewPrice = null;
+      if (next) {
+        selectedDrawingId = null;
+        selected = null;
+        setCursor('crosshair');
+      } else {
+        setCursor('');
+      }
+      onDrawModeChange?.(drawMode);
+      onRayCreateModeChange?.(drawMode === 'ray');
+      draw();
+    }
+    function setRayCreateMode(enabled) {
+      setDrawMode(enabled ? 'ray' : null);
+    }
+    function deleteSelectedDrawing() {
+      if (!selectedDrawingId) return false;
+      const idx = drawings.findIndex(d => d.id === selectedDrawingId);
+      if (idx < 0) { selectedDrawingId = null; return false; }
+      drawings.splice(idx, 1);
+      selectedDrawingId = null;
+      if (hoveredDrawingId && !drawings.some(d => d.id === hoveredDrawingId)) hoveredDrawingId = null;
+      notifyDrawings();
+      draw();
+      return true;
     }
     function draw() {
       width = canvas.clientWidth;
@@ -280,6 +453,69 @@
           ctx.restore();
         }
       }
+      // Desenhos ancorados em dados (Raio e Linha Horizontal) — após candles/extremos e antes da mira
+      const hlineBadges = [];
+      if (drawings.length || rayDraft || (drawMode === 'hline' && hlinePreviewPrice != null)) {
+        const surfaceColor = color('chart-surface') || '#141e2f';
+        const drawAnchor = (ax, ay, strokeColor) => {
+          ctx.beginPath();
+          ctx.arc(ax, ay, 4.5, 0, Math.PI * 2);
+          ctx.fillStyle = surfaceColor;
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = strokeColor;
+          ctx.stroke();
+        };
+        const renderRay = (ray, showAnchors) => {
+          const proj = projectRay(ray);
+          if (!proj) return;
+          const strokeColor = ray.color || RAY_COLOR;
+          if (!proj.degenerate) {
+            ctx.beginPath();
+            ctx.moveTo(proj.x1, proj.y1);
+            ctx.lineTo(proj.endX, proj.endY);
+            ctx.strokeStyle = strokeColor;
+            ctx.lineWidth = 2;
+            ctx.setLineDash([]);
+            ctx.stroke();
+          }
+          if (showAnchors) {
+            drawAnchor(proj.x1, proj.y1, strokeColor);
+            if (!proj.degenerate) drawAnchor(proj.x2, proj.y2, strokeColor);
+          }
+        };
+        const renderHline = (price, strokeColor, emphasized, dashed) => {
+          const py = priceToY(price);
+          if (!Number.isFinite(py) || py < 0 || py > bottom) return;
+          ctx.beginPath();
+          ctx.setLineDash(dashed ? [5, 4] : []);
+          ctx.moveTo(0, py);
+          ctx.lineTo(plot, py);
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = emphasized ? 2 : 1.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          hlineBadges.push({ py, price, color: strokeColor });
+        };
+        ctx.save();
+        for (const d of drawings) {
+          const active = d.id === selectedDrawingId || d.id === hoveredDrawingId;
+          if (d.type === 'hline') renderHline(d.price, d.color || HLINE_COLOR, active, false);
+          else if (d.type === 'ray') renderRay(d, active);
+        }
+        if (rayDraft) {
+          if (rayPreview) {
+            renderRay({ t1: rayDraft.t1, p1: rayDraft.p1, t2: rayPreview.t2, p2: rayPreview.p2, color: RAY_COLOR }, true);
+          } else {
+            const ax = timeToX(rayDraft.t1), ay = priceToY(rayDraft.p1);
+            if (Number.isFinite(ax) && Number.isFinite(ay)) drawAnchor(ax, ay, RAY_COLOR);
+          }
+        }
+        if (drawMode === 'hline' && hlinePreviewPrice != null) {
+          renderHline(hlinePreviewPrice, HLINE_COLOR, false, true);
+        }
+        ctx.restore();
+      }
       const pinnedIndex = selected ? visible.findIndex(candle => candle.time === selected.time) : -1;
       const pointer = touchProbe || hover;
       const inside = isInPlot(pointer);
@@ -301,6 +537,20 @@
       }
       ctx.restore();
       overlay?.({ ctx, width, bottom, plot, low, high, y });
+      if (hlineBadges.length) {
+        ctx.save();
+        ctx.font = '600 10.5px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (const b of hlineBadges) {
+          const by = clamp(b.py, 9, bottom - 9);
+          ctx.fillStyle = b.color;
+          ctx.fillRect(plot + 1, by - 8.5, width - plot - 1, 17);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(formatPrice(b.price, currency, (high - low) / 5), (plot + width) / 2, by, width - plot - 5);
+        }
+        ctx.restore();
+      }
       if (priceY != null) {
         ctx.save();
         ctx.font = '600 11px system-ui';
@@ -429,9 +679,90 @@
     }
     canvas.addEventListener('pointerdown', e => {
       canvas.setAttribute?.('data-pointer-focus', '');
-      if (!navigationEnabled() || !currentRange || !view.visible.length || points.size >= 2 || e.button !== 0) return;
+      if (!currentRange || !view.visible.length || e.button !== 0) return;
       const p = position(e);
       if (p.y < 0 || p.y >= bottom) return;
+      const blocked = isDrawingInteractionBlocked(e);
+      if (drawMode && !blocked && isInPlot(p)) {
+        if (e.pointerType !== 'touch') canvas.focus?.({ preventScroll: true });
+        if (drawMode === 'hline') {
+          const price = yToPrice(p.y);
+          const created = { id: 'hline_' + Date.now() + '_' + (++drawingSeq), type: 'hline', price, color: HLINE_COLOR };
+          drawings.push(created);
+          selectedDrawingId = created.id;
+          hlinePreviewPrice = null;
+          drawMode = null;
+          setCursor('');
+          onDrawModeChange?.(null);
+          onRayCreateModeChange?.(false);
+          notifyDrawings();
+          draw();
+          return;
+        }
+        const t = xToTime(p.x);
+        const price = yToPrice(p.y);
+        if (!rayDraft) {
+          rayDraft = { t1: t, p1: price };
+          rayPreview = { t2: t, p2: price };
+          draw();
+        } else {
+          const ax = timeToX(rayDraft.t1), ay = priceToY(rayDraft.p1);
+          if (Math.hypot(p.x - ax, p.y - ay) < 4) return;
+          const created = {
+            id: 'ray_' + Date.now() + '_' + (++drawingSeq),
+            type: 'ray',
+            t1: rayDraft.t1,
+            p1: rayDraft.p1,
+            t2: t,
+            p2: price,
+            color: RAY_COLOR
+          };
+          drawings.push(created);
+          selectedDrawingId = created.id;
+          rayDraft = null;
+          rayPreview = null;
+          drawMode = null;
+          setCursor('');
+          onDrawModeChange?.(null);
+          onRayCreateModeChange?.(false);
+          notifyDrawings();
+          draw();
+        }
+        return;
+      }
+      if (!navigationEnabled() || points.size >= 2) return;
+      if (points.size === 0 && !blocked && isInPlot(p)) {
+        const hit = hitTestDrawing(p);
+        if (hit) {
+          const item = drawings[hit.index];
+          selectedDrawingId = item.id;
+          hoveredDrawingId = item.id;
+          drawingDrag = hit.kind === 'hline'
+            ? { pointerId: e.pointerId, index: hit.index, kind: 'hline', part: 'hline', moved: false }
+            : {
+              pointerId: e.pointerId,
+              index: hit.index,
+              kind: 'ray',
+              part: hit.part,
+              startBar: xToBarIndex(p.x),
+              startPrice: yToPrice(p.y),
+              origBar1: timeToBarIndex(item.t1),
+              origP1: item.p1,
+              origBar2: timeToBarIndex(item.t2),
+              origP2: item.p2,
+              moved: false
+            };
+          canvas.setPointerCapture(e.pointerId);
+          if (e.pointerType !== 'touch') canvas.focus?.({ preventScroll: true });
+          setCursor(hit.kind === 'hline' ? 'ns-resize' : 'grabbing');
+          draw();
+          return;
+        }
+        if (selectedDrawingId) {
+          selectedDrawingId = null;
+          draw();
+        }
+      }
       points.set(e.pointerId, p);
       canvas.setPointerCapture(e.pointerId);
       if (e.pointerType !== 'touch') {
@@ -454,7 +785,55 @@
     });
     canvas.addEventListener('pointermove', e => {
       const p = position(e);
+      const blocked = isDrawingInteractionBlocked(e);
+      if (drawMode && !blocked) {
+        hover = null;
+        if (drawMode === 'hline') {
+          hlinePreviewPrice = isInPlot(p) ? yToPrice(p.y) : null;
+        } else if (rayDraft && isInPlot(p)) {
+          rayPreview = { t2: xToTime(p.x), p2: yToPrice(p.y) };
+        }
+        setCursor('crosshair');
+        drawOnFrame();
+        return;
+      }
+      if (drawingDrag && e.pointerId === drawingDrag.pointerId) {
+        hover = null;
+        const item = drawings[drawingDrag.index];
+        if (item) {
+          const clamped = withinPlot(p);
+          const curPrice = yToPrice(clamped.y);
+          if (drawingDrag.kind === 'hline') {
+            item.price = curPrice;
+          } else {
+            const curBar = xToBarIndex(clamped.x);
+            if (drawingDrag.part === 'a') {
+              item.t1 = barIndexToTime(curBar);
+              item.p1 = curPrice;
+            } else if (drawingDrag.part === 'b') {
+              item.t2 = barIndexToTime(curBar);
+              item.p2 = curPrice;
+            } else {
+              const dBar = curBar - drawingDrag.startBar;
+              const dPrice = curPrice - drawingDrag.startPrice;
+              item.t1 = barIndexToTime(drawingDrag.origBar1 + dBar);
+              item.p1 = nonNegative ? Math.max(0, drawingDrag.origP1 + dPrice) : drawingDrag.origP1 + dPrice;
+              item.t2 = barIndexToTime(drawingDrag.origBar2 + dBar);
+              item.p2 = nonNegative ? Math.max(0, drawingDrag.origP2 + dPrice) : drawingDrag.origP2 + dPrice;
+            }
+          }
+          drawingDrag.moved = true;
+          drawOnFrame();
+        }
+        return;
+      }
       hover = e.pointerType === 'touch' ? null : p;
+      if (!points.size && !blocked && navigationEnabled()) {
+        const hit = hitTestDrawing(p);
+        const nextHoverId = hit ? hit.id : null;
+        if (nextHoverId !== hoveredDrawingId) hoveredDrawingId = nextHoverId;
+        setCursor(hit ? (hit.kind === 'hline' ? 'ns-resize' : hit.part === 'body' ? 'grab' : 'pointer') : '');
+      }
       if (points.has(e.pointerId) && navigationEnabled()) {
         points.set(e.pointerId, p);
         if (points.size === 2) {
@@ -501,6 +880,14 @@
       drawOnFrame();
     });
     function endGesture(e) {
+      if (drawingDrag && e.pointerId === drawingDrag.pointerId) {
+        const moved = drawingDrag.moved;
+        drawingDrag = null;
+        setCursor(hoveredDrawingId ? 'grab' : '');
+        if (moved) notifyDrawings();
+        draw();
+        return;
+      }
       if (!points.has(e.pointerId)) return;
       const wasPinching = points.size === 2;
       if (e.type === 'pointerup' && !wasPinching && !gesture.afterPinch && !gesture.direction && !gesture.axis && navigationEnabled()) {
@@ -539,7 +926,10 @@
     for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(name, endGesture);
     canvas.addEventListener('pointerleave', () => { hover = null; draw(); });
     canvas.addEventListener('blur', () => canvas.removeAttribute?.('data-pointer-focus'));
-    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      if (drawMode || rayDraft) setDrawMode(null);
+    });
     const select = panel.querySelector('[data-scale]');
     select.value = scale;
     function setScale(value, redraw = draw) {
@@ -554,7 +944,27 @@
     panel.querySelector('[data-now]').addEventListener('click', () => { goToNow(); draw(); });
     canvas.addEventListener('keydown', e => {
       canvas.removeAttribute?.('data-pointer-focus');
-      if (e.key === 'Escape') { selected = null; hover = null; lastTap = null; }
+      if (isEditableElement(e.target) || isEditableElement(root.document?.activeElement)) return;
+      if (e.key === 'Escape') {
+        if (rayDraft) {
+          rayDraft = null;
+          rayPreview = null;
+        } else if (drawMode) {
+          setDrawMode(null);
+          e.preventDefault();
+          return;
+        } else {
+          selectedDrawingId = null;
+          selected = null;
+          hover = null;
+          lastTap = null;
+        }
+      }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedDrawingId) {
+        deleteSelectedDrawing();
+        e.preventDefault();
+        return;
+      }
       else if (!navigationEnabled() || !view.visible.length) return;
       else if (e.key === 'Home') goToNow();
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -598,6 +1008,42 @@
         draw();
       },
       draw,
+      setDrawings(nextList) {
+        drawings = Array.isArray(nextList)
+          ? nextList.reduce((acc, item) => {
+            if (item && item.type === 'ray' && [item.t1, item.p1, item.t2, item.p2].every(Number.isFinite)) {
+              acc.push({ id: item.id || ('ray_' + (++drawingSeq)), type: 'ray', t1: item.t1, p1: item.p1, t2: item.t2, p2: item.p2, color: item.color || RAY_COLOR });
+            } else if (item && item.type === 'hline' && Number.isFinite(item.price)) {
+              acc.push({ id: item.id || ('hline_' + (++drawingSeq)), type: 'hline', price: item.price, color: item.color || HLINE_COLOR });
+            }
+            return acc;
+          }, [])
+          : [];
+        if (selectedDrawingId && !drawings.some(d => d.id === selectedDrawingId)) selectedDrawingId = null;
+        if (hoveredDrawingId && !drawings.some(d => d.id === hoveredDrawingId)) hoveredDrawingId = null;
+        draw();
+      },
+      getDrawings() { return drawings.map(d => ({ ...d })); },
+      setRays(nextRays) { this.setDrawings(nextRays); },
+      getRays() { return this.getDrawings(); },
+      setDrawMode,
+      getDrawMode() { return drawMode; },
+      setRayCreateMode,
+      isRayCreateMode() { return drawMode === 'ray'; },
+      getSelectedDrawingId() { return selectedDrawingId; },
+      getSelectedRayId() { return selectedDrawingId; },
+      deleteSelectedDrawing,
+      deleteSelectedRay: deleteSelectedDrawing,
+      clearDrawings() {
+        if (!drawings.length) return;
+        drawings = [];
+        selectedDrawingId = null;
+        hoveredDrawingId = null;
+        notifyDrawings();
+        draw();
+      },
+      clearRays() { this.clearDrawings(); },
+      projectRay,
       destroy() {
         clearInspect();
         if (pendingFrame != null) root.cancelAnimationFrame?.(pendingFrame);
