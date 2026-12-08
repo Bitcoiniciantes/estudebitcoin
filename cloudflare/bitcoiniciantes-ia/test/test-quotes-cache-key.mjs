@@ -84,7 +84,7 @@ test('canonical key reuses equivalent sets while each response keeps requested o
   assert.equal(upstream.length, 10, 'duplicate request did not populate unique-symbol cache');
 });
 
-test('equivalent concurrent requests without duplicates share Yahoo work and keep individual order', async () => {
+test('equivalent concurrent requests without duplicates execute independently without cross-request I/O sharing and populate cache', async () => {
   const beforeCalls = upstream.length;
   let release;
   stalled = new Promise((resolve) => { release = resolve; });
@@ -92,12 +92,14 @@ test('equivalent concurrent requests without duplicates share Yahoo work and kee
     const first = quotes('COALA1,COALA2');
     const second = quotes('COALA2,COALA1');
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(upstream.length - beforeCalls, 2);
+    assert.equal(upstream.length - beforeCalls, 4);
     release();
     const [a, b] = await Promise.all([first, second]);
     assert.deepEqual(a.quotes.map((quote) => quote.symbol), ['COALA1', 'COALA2']);
     assert.deepEqual(b.quotes.map((quote) => quote.symbol), ['COALA2', 'COALA1']);
-    assert.equal(upstream.length - beforeCalls, 2);
+    const cached = await quotes('COALA2,COALA1');
+    assert.deepEqual(cached.quotes.map((quote) => quote.symbol), ['COALA2', 'COALA1']);
+    assert.equal(upstream.length - beforeCalls, 4, 'subsequent equivalent request hits isolate cache');
   } finally {
     release();
     stalled = null;
@@ -206,35 +208,28 @@ test('isolate cache evicts old entries after its size limit', async () => {
   assert.equal(upstream.length - beforeCalls, 66);
 });
 
-test('pending limit keeps equivalent tracked requests coalesced and serves overflow directly', async () => {
+test('concurrent burst requests complete independently and subsequent requests reuse isolate cache', async () => {
   const beforeCalls = upstream.length;
   let release;
   stalled = new Promise((resolve) => { release = resolve; });
-  const tracked = Array.from({ length: 64 }, (_, i) => quotes(`PEND${String(i).padStart(2, '0')}`));
+  const batch = Array.from({ length: 10 }, (_, i) => quotes(`PEND${String(i).padStart(2, '0')}`));
   try {
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(upstream.length - beforeCalls, 64);
-    const overflowA = quotes('OVERFLOW1');
-    const overflowB = quotes('OVERFLOW1');
-    const trackedAgain = quotes('PEND00');
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(upstream.length - beforeCalls, 66, 'existing key coalesces; both overflow requests run directly');
+    assert.equal(upstream.length - beforeCalls, 10);
     release();
-    const bodies = await Promise.all([...tracked, overflowA, overflowB, trackedAgain]);
+    const bodies = await Promise.all(batch);
     assert.ok(bodies.every((body) => body.quotes.length === 1));
   } finally {
     release();
     stalled = null;
-    await Promise.allSettled(tracked);
+    await Promise.allSettled(batch);
   }
-  await quotes('OVERFLOW1');
-  assert.equal(upstream.length - beforeCalls, 67, 'overflow response was not cached');
-  await quotes('OVERFLOW1');
-  assert.equal(upstream.length - beforeCalls, 67, 'subsequent tracked response is cached');
+  await quotes('PEND00');
+  assert.equal(upstream.length - beforeCalls, 10, 'completed request is served from isolate cache');
 });
 
-test('pending slots are released after failed work and allow a later coalesced retry', async () => {
-  const symbols = Array.from({ length: 64 }, (_, i) => `PFAIL${String(i).padStart(2, '0')}`);
+test('failed concurrent requests do not poison cache and allow a later cached retry', async () => {
+  const symbols = Array.from({ length: 8 }, (_, i) => `PFAIL${String(i).padStart(2, '0')}`);
   for (const symbol of symbols) failing.add(symbol);
   let release;
   stalled = new Promise((resolve) => { release = resolve; });
@@ -250,19 +245,10 @@ test('pending slots are released after failed work and allow a later coalesced r
     await Promise.allSettled(pending);
   }
   const beforeRetry = upstream.length;
-  let releaseRetry;
-  stalled = new Promise((resolve) => { releaseRetry = resolve; });
-  try {
-    const first = quotes('PFAIL00');
-    const second = quotes('PFAIL00');
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(upstream.length - beforeRetry, 1, 'freed slot coalesces the retry');
-    releaseRetry();
-    const [a, b] = await Promise.all([first, second]);
-    assert.deepEqual(a.quotes, b.quotes);
-    assert.equal(a.quotes.length, 1);
-  } finally {
-    releaseRetry();
-    stalled = null;
-  }
+  const first = await quotes('PFAIL00');
+  assert.equal(first.quotes.length, 1);
+  assert.equal(upstream.length - beforeRetry, 1);
+  const second = await quotes('PFAIL00');
+  assert.deepEqual(first.quotes, second.quotes);
+  assert.equal(upstream.length - beforeRetry, 1, 'successful retry populates cache');
 });

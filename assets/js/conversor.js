@@ -53,6 +53,9 @@ document.addEventListener('DOMContentLoaded', () => {
   let publicMarkerWasHidden = document.hidden;
   let pendingPublicMarkerPull = null;
   let queuedPublicMarkerPull = false;
+  let publicMarkerRequestId = 0;
+  let publicMarkerAbortController = null;
+  const publicMarkerSyncState = new Map();
   const EXTERNAL_SELECT_VALUE = '__EXTERNAL_ASSET__';
 
   // --- Escala Y manual (drag no eixo de preços) ---
@@ -173,19 +176,63 @@ document.addEventListener('DOMContentLoaded', () => {
     if (socket) socket.close();
   }
 
+  function normalizeCanonicalCryptoSymbol(raw) {
+    const cleaned = String(raw || '').trim().toUpperCase().replace(/[\s/_-]+/g, '');
+    if (!cleaned) return '';
+    if (cleaned.endsWith('USDT') || cleaned.endsWith('BRL')) return cleaned;
+    if (cleaned.endsWith('USD') && cleaned.length > 3) return `${cleaned.slice(0, -3)}USDT`;
+    return `${cleaned}USDT`;
+  }
+
+  function canonicalMarkerAssetKey({ externalAsset: ext = null, from = '', to = '' } = {}) {
+    if (ext) {
+      if (ext.kind === 'stock') {
+        const sym = String(ext.symbol || '').trim().toUpperCase().replace(/\s+/g, '');
+        return sym || 'UNKNOWN';
+      }
+      const rawPair = ext.pair || ext.symbol || '';
+      return normalizeCanonicalCryptoSymbol(rawPair) || 'BTCUSDT';
+    }
+    const left = String(from || '').trim().toUpperCase();
+    const right = String(to || '').trim().toUpperCase();
+    if (left === 'BTC' && right === 'USD') return 'BTCUSDT';
+    if (left === 'USD' && right === 'BTC') return 'BTCUSDT:inv';
+    if (left === 'BTC' && right === 'BRL') return 'BTCBRL';
+    if (left === 'BRL' && right === 'BTC') return 'BTCBRL:inv';
+    if (left === 'USD' && right === 'BRL') return 'USDTBRL';
+    if (left === 'BRL' && right === 'USD') return 'USDTBRL:inv';
+    if (left && right) return `${left}${right}`;
+    return 'BTCUSDT';
+  }
+
   /**
-   * Chave do localStorage para as linhas horizontais por ativo.
+   * Chave canônica do localStorage e do Worker para desenhos por ativo/par exibido.
    */
   function markerStorageKey() {
-    const key = externalAsset
-      ? `${externalAsset.kind}:${externalAsset.symbol}`
-      : `pair:${selectLeft.value}:${selectRight.value}`;
+    const key = canonicalMarkerAssetKey({
+      externalAsset,
+      from: selectLeft?.value,
+      to: selectRight?.value,
+    });
     return `estudebitcoin:markers:${key}`;
   }
 
+  function getMarkerSyncState(assetKey) {
+    let state = publicMarkerSyncState.get(assetKey);
+    if (!state) {
+      state = { rev: 0, pendingWrites: 0, inFlight: false, queuedSnapshot: null, writePromise: Promise.resolve() };
+      publicMarkerSyncState.set(assetKey, state);
+    }
+    return state;
+  }
+
   function isDataRay(marker) {
-    return (marker?.type === 'ray' && [marker.t1, marker.p1, marker.t2, marker.p2].every(Number.isFinite)) ||
-      (marker?.type === 'hline' && Number.isFinite(marker.price));
+    return (
+      (marker?.type === 'ray' &&
+        [marker.t1, marker.p1, marker.t2, marker.p2].every(Number.isFinite) &&
+        marker.p1 > 0 && marker.p2 > 0) ||
+      (marker?.type === 'hline' && Number.isFinite(marker.price) && marker.price > 0)
+    );
   }
   function isValidMarker(marker) {
     if (isDataRay(marker)) return true;
@@ -197,14 +244,19 @@ document.addEventListener('DOMContentLoaded', () => {
   function syncRaysToVisualChart() {
     visualChart?.setRays?.(markerLines.filter(isDataRay));
   }
-  function saveMarkers() {
+  function saveMarkers(assetKey = markerStorageKey()) {
     try {
-      localStorage.setItem(markerStorageKey(), JSON.stringify(markerLines));
+      localStorage.setItem(assetKey, JSON.stringify(markerLines));
     } catch (err) { /* localStorage indisponível */ }
   }
 
   function loadMarkers() {
     lastPublicMarkerUpdate = 0;
+    publicMarkerRequestId += 1;
+    publicMarkerAbortController?.abort();
+    publicMarkerAbortController = null;
+    pendingPublicMarkerPull = null;
+    queuedPublicMarkerPull = false;
     markerLines = [];
     try {
       const raw = localStorage.getItem(markerStorageKey());
@@ -218,26 +270,58 @@ document.addEventListener('DOMContentLoaded', () => {
     void pullPublicMarkers(true);
   }
 
-  async function publicMarkersRequest(method, markers, assetKey = markerStorageKey()) {
+  async function publicMarkersRequest(method, bodyPayload, assetKey = markerStorageKey(), signal) {
     const url = new URL(PUBLIC_MARKERS_URL);
     url.searchParams.set('asset', assetKey);
     const response = await fetch(url, {
       method,
       cache: 'no-store',
+      signal,
       headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
-      body: method === 'POST' ? JSON.stringify({ markers }) : undefined,
+      body: method === 'POST' ? JSON.stringify(bodyPayload) : undefined,
     });
     if (!response.ok) throw new Error(`public-markers-${response.status}`);
     return response.json();
   }
 
-  async function pushPublicMarkers() {
-    try {
-      const data = await publicMarkersRequest('POST', markerLines);
-      lastPublicMarkerUpdate = Number(data?.updatedAt) || lastPublicMarkerUpdate;
-    } catch (err) {
-      console.warn('Public marker sync error', err);
+  function pushPublicMarkers(assetKey = markerStorageKey(), snapshot = markerLines.map(d => ({ ...d }))) {
+    const state = getMarkerSyncState(assetKey);
+    const cloned = snapshot.map(d => ({ ...d }));
+    if (state.inFlight) {
+      state.queuedSnapshot = cloned;
+      return state.writePromise;
     }
+    state.inFlight = true;
+    state.pendingWrites = 1;
+    const drain = (async () => {
+      let current = cloned;
+      try {
+        while (current) {
+          const payload = visualChart
+            ? { schemaVersion: 2, drawings: current }
+            : { markers: current };
+          try {
+            const data = await publicMarkersRequest('POST', payload, assetKey);
+            if (visualChart) {
+              if (data && data.schemaVersion === 2 && Number.isInteger(data.rev) && data.rev > state.rev) {
+                state.rev = data.rev;
+              }
+            } else {
+              lastPublicMarkerUpdate = Number(data?.updatedAt) || lastPublicMarkerUpdate;
+            }
+          } catch (err) {
+            console.warn('Public marker sync error', err);
+          }
+          current = state.queuedSnapshot;
+          state.queuedSnapshot = null;
+        }
+      } finally {
+        state.inFlight = false;
+        state.pendingWrites = 0;
+      }
+    })();
+    state.writePromise = drain;
+    return drain;
   }
 
   function pullPublicMarkers(queueIfBusy = false) {
@@ -246,25 +330,47 @@ document.addEventListener('DOMContentLoaded', () => {
       return pendingPublicMarkerPull;
     }
     const assetKey = markerStorageKey();
+    const reqId = ++publicMarkerRequestId;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    publicMarkerAbortController = controller;
     const request = (async () => {
       try {
-        const data = await publicMarkersRequest('GET', undefined, assetKey);
-        if (assetKey !== markerStorageKey()) return;
+        const data = await publicMarkersRequest('GET', undefined, assetKey, controller?.signal);
+        if (controller?.signal?.aborted) return;
+        if (reqId !== publicMarkerRequestId || assetKey !== markerStorageKey()) return;
+        if (visualChart) {
+          if (!data || typeof data !== 'object' || data.schemaVersion !== 2 || !Array.isArray(data.drawings)) {
+            return;
+          }
+          const state = getMarkerSyncState(assetKey);
+          if (state.pendingWrites > 0) return;
+          const rev = Number.isInteger(data.rev) && data.rev >= 0 ? data.rev : 0;
+          if (rev === 0 || rev <= state.rev) return;
+          if (!data.drawings.every(isDataRay)) return;
+          markerLines = data.drawings.map(d => ({ ...d }));
+          state.rev = rev;
+          saveMarkers(assetKey);
+          syncRaysToVisualChart();
+          renderBaseChart();
+          return;
+        }
         const updatedAt = Number(data?.updatedAt) || 0;
         if (!updatedAt || updatedAt <= lastPublicMarkerUpdate) return;
-        markerLines = Array.isArray(data.markers) ? data.markers.filter(visualChart ? isDataRay : isValidMarker) : [];
+        markerLines = Array.isArray(data.markers) ? data.markers.filter(isValidMarker) : [];
         lastPublicMarkerUpdate = updatedAt;
-        saveMarkers();
+        saveMarkers(assetKey);
         syncRaysToVisualChart();
         renderBaseChart();
       } catch (err) {
+        if (controller?.signal?.aborted || err?.name === 'AbortError') return;
         console.warn('Public marker sync error', err);
       }
     })();
     pendingPublicMarkerPull = request;
     void request.finally(() => {
-      pendingPublicMarkerPull = null;
-      if (queuedPublicMarkerPull) {
+      if (pendingPublicMarkerPull === request) pendingPublicMarkerPull = null;
+      if (publicMarkerAbortController === controller) publicMarkerAbortController = null;
+      if (queuedPublicMarkerPull && !pendingPublicMarkerPull) {
         queuedPublicMarkerPull = false;
         void pullPublicMarkers();
       }
@@ -1380,8 +1486,10 @@ document.addEventListener('DOMContentLoaded', () => {
     yScaleDrag = null;
     if (externalAsset) {
       setExternalAsset(null, { restoreBtc: true });
+      const prevKey = markerStorageKey();
       if (s === selectLeft && requestedLeft !== EXTERNAL_SELECT_VALUE) selectLeft.value = requestedLeft;
       if (s === selectRight) selectRight.value = requestedRight;
+      if (markerStorageKey() !== prevKey) loadMarkers();
     } else {
       setExternalAsset(null); // manter o modo normal BTC/fiat ao mexer nos selects
     }
@@ -1694,9 +1802,10 @@ document.addEventListener('DOMContentLoaded', () => {
       kind: 'crypto', candles: [], currency: '', limit: CRYPTO_VISUAL_LIMIT, axisWidth: AXIS_W, compact: true,
       navigationEnabled: () => !markerMode,
       onDrawingsChange(nextDrawings) {
+        const assetKey = markerStorageKey();
         markerLines = nextDrawings;
-        saveMarkers();
-        void pushPublicMarkers();
+        saveMarkers(assetKey);
+        void pushPublicMarkers(assetKey, nextDrawings.map(d => ({ ...d })));
       },
       onDrawModeChange(activeMode) {
         const rayBtn = document.getElementById('preev-draw-ray');

@@ -19,55 +19,160 @@ function json(request, body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders(request) });
 }
 
+const PUBLIC_MARKERS_SCHEMA_VERSION = 2;
+const PUBLIC_MARKERS_MAX_DRAWINGS = 100;
+const PUBLIC_MARKERS_MAX_BODY_BYTES = 64 * 1024;
+
 function publicMarkerKey(url) {
   const asset = url.searchParams.get("asset") || "";
-  if (!/^[a-zA-Z0-9:_.=-]{3,120}$/.test(asset)) return null;
+  if (!/^[a-zA-Z0-9:_.=^-]{3,120}$/.test(asset)) return null;
   return `public-markers:${asset}`;
 }
 
-function cleanPublicMarkers(value) {
-  if (!Array.isArray(value)) return [];
-  return value.slice(0, 30).flatMap((marker) => {
-    if (!Number.isFinite(marker?.price) || marker.price <= 0 || marker.price >= 1e15) return [];
-    if (marker.type === "text") {
-      const text = typeof marker.text === "string" ? marker.text.trim().slice(0, 80) : "";
-      const x = Number(marker.x);
-      if (!text || !Number.isFinite(x) || x < 0 || x > 1) return [];
-      return [{ type: "text", price: Number(marker.price), x, text }];
-    }
-    if (marker.type === "ray") {
-      const x = Number(marker.x);
-      const endX = Number(marker.endX);
-      const endPrice = Number(marker.endPrice);
-      if (![x, endX, endPrice].every(Number.isFinite) || x < 0 || x > 1 || endX < 0 || endX > 1 || endPrice <= 0 || endPrice >= 1e15 || Math.abs(endX - x) < 0.01) return [];
-      return [{ type: "ray", price: Number(marker.price), x, endX, endPrice }];
-    }
-    return [{ type: "line", price: Number(marker.price) }];
-  });
+function isValidDrawingPrice(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 1e15;
 }
-async function publicMarkers(request, url, env) {
+
+function isValidDrawingTime(value) {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function validateV2Drawing(item, index) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    return { error: `Desenho invalido no indice ${index}: objeto esperado.` };
+  }
+  let id;
+  if (item.id !== undefined) {
+    if (typeof item.id !== "string" || item.id.trim().length === 0 || item.id.length > 120) {
+      return { error: `Desenho invalido no indice ${index}: id invalido.` };
+    }
+    id = item.id.trim();
+  }
+  let color;
+  if (item.color !== undefined) {
+    if (typeof item.color !== "string" || item.color.trim().length === 0 || item.color.length > 32) {
+      return { error: `Desenho invalido no indice ${index}: color invalida.` };
+    }
+    color = item.color.trim();
+  }
+  if (item.type === "hline") {
+    if (!isValidDrawingPrice(item.price)) {
+      return { error: `Desenho invalido no indice ${index}: price de hline invalido.` };
+    }
+    const normalized = { type: "hline", price: item.price };
+    if (id !== undefined) normalized.id = id;
+    if (color !== undefined) normalized.color = color;
+    return { drawing: normalized };
+  }
+  if (item.type === "ray") {
+    if (
+      !isValidDrawingTime(item.t1) ||
+      !isValidDrawingPrice(item.p1) ||
+      !isValidDrawingTime(item.t2) ||
+      !isValidDrawingPrice(item.p2) ||
+      item.t1 === item.t2
+    ) {
+      return { error: `Desenho invalido no indice ${index}: ancoras (t1, p1, t2, p2) de ray invalidas.` };
+    }
+    const normalized = { type: "ray", t1: item.t1, p1: item.p1, t2: item.t2, p2: item.p2 };
+    if (id !== undefined) normalized.id = id;
+    if (color !== undefined) normalized.color = color;
+    return { drawing: normalized };
+  }
+  return { error: `Desenho invalido no indice ${index}: tipo desconhecido.` };
+}
+
+export function validateV2DrawingsPayload(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { status: 400, error: "Payload JSON deve ser um objeto." };
+  }
+  if (body.schemaVersion !== PUBLIC_MARKERS_SCHEMA_VERSION) {
+    return { status: 400, error: "schemaVersion invalido; esperado 2." };
+  }
+  if (!Array.isArray(body.drawings)) {
+    return { status: 400, error: "Campo drawings deve ser um array." };
+  }
+  if (body.drawings.length > PUBLIC_MARKERS_MAX_DRAWINGS) {
+    return { status: 413, error: `Limite maximo de ${PUBLIC_MARKERS_MAX_DRAWINGS} desenhos excedido.` };
+  }
+  const drawings = [];
+  for (let i = 0; i < body.drawings.length; i += 1) {
+    const result = validateV2Drawing(body.drawings[i], i);
+    if (result.error) return { status: 422, error: result.error };
+    drawings.push(result.drawing);
+  }
+  return { drawings };
+}
+
+function emptyV2MarkersResponse() {
+  return {
+    schemaVersion: PUBLIC_MARKERS_SCHEMA_VERSION,
+    rev: 0,
+    updatedAt: null,
+    drawings: [],
+  };
+}
+
+function readStoredV2Markers(stored) {
+  if (!stored || typeof stored !== "object" || stored.schemaVersion !== PUBLIC_MARKERS_SCHEMA_VERSION || !Array.isArray(stored.drawings)) {
+    return emptyV2MarkersResponse();
+  }
+  const validated = validateV2DrawingsPayload({ schemaVersion: stored.schemaVersion, drawings: stored.drawings });
+  if (validated.error) return emptyV2MarkersResponse();
+  const rev = Number.isInteger(stored.rev) && stored.rev >= 0 ? stored.rev : 0;
+  const updatedAt = typeof stored.updatedAt === "string"
+    ? stored.updatedAt
+    : (Number.isFinite(stored.updatedAt) && stored.updatedAt > 0 ? new Date(stored.updatedAt).toISOString() : null);
+  return {
+    schemaVersion: PUBLIC_MARKERS_SCHEMA_VERSION,
+    rev,
+    updatedAt,
+    drawings: validated.drawings,
+  };
+}
+
+export async function publicMarkers(request, url, env) {
   const key = publicMarkerKey(url);
   if (!key) return json(request, { error: "Ativo invalido." }, 400);
   if (!env.PUBLIC_MARKERS) return json(request, { error: "Marcacoes indisponiveis." }, 503);
 
   if (request.method === "GET") {
     const stored = await env.PUBLIC_MARKERS.get(key, "json");
-    return json(request, {
-      markers: cleanPublicMarkers(stored?.markers),
-      updatedAt: Number(stored?.updatedAt) || 0,
-    });
+    return json(request, readStoredV2Markers(stored), 200);
   }
 
   if (request.method !== "POST") return json(request, { error: "Metodo nao permitido." }, 405);
+  let rawBody;
+  try {
+    rawBody = await request.text();
+  } catch {
+    return json(request, { error: "Falha ao ler o corpo da requisicao." }, 400);
+  }
+  if (new TextEncoder().encode(rawBody).byteLength > PUBLIC_MARKERS_MAX_BODY_BYTES) {
+    return json(request, { error: "Payload muito grande." }, 413);
+  }
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(rawBody);
   } catch {
     return json(request, { error: "Envie um JSON valido." }, 400);
   }
-  const payload = { markers: cleanPublicMarkers(body?.markers), updatedAt: Date.now() };
+  const validated = validateV2DrawingsPayload(body);
+  if (validated.error) {
+    return json(request, { error: validated.error }, validated.status);
+  }
+  const existing = await env.PUBLIC_MARKERS.get(key, "json");
+  const prevRev = existing && existing.schemaVersion === PUBLIC_MARKERS_SCHEMA_VERSION && Number.isInteger(existing.rev) && existing.rev >= 0
+    ? existing.rev
+    : 0;
+  const payload = {
+    schemaVersion: PUBLIC_MARKERS_SCHEMA_VERSION,
+    rev: prevRev + 1,
+    updatedAt: new Date().toISOString(),
+    drawings: validated.drawings,
+  };
   await env.PUBLIC_MARKERS.put(key, JSON.stringify(payload), { expirationTtl: 60 * 60 * 24 * 180 });
-  return json(request, payload);
+  return json(request, payload, 200);
 }
 function publicPositionsKey(url) {
   const account = url.searchParams.get("account") || "";
@@ -1050,7 +1155,7 @@ async function assetQuotes(request) {
       if (results[index] && !entries[symbol]) entries[symbol] = results[index];
     });
     const cacheBody = { window: windowKey, updatedAt: body.updatedAt, entries, preMarketEstimates };
-    if (quotes.length && results.every(Boolean)) storeQuotesBody(cacheKey, cacheBody, cacheTtlMs);
+    if (!hasRepeatedAssets && quotes.length && results.every(Boolean)) storeQuotesBody(cacheKey, cacheBody, cacheTtlMs);
     return { body, cacheBody };
   })();
   return json(request, (await load).body);

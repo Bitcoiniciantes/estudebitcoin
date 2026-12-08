@@ -25,7 +25,7 @@ function events() {
 function setup({ chart = 'v1', intercept, markers = [], width = 600, mobile = false } = {}) {
   const requests = [], sockets = [], vibration = [], alerts = [], drawingCalls = [], warnings = [];
   const drawings = new Map();
-  if (markers.length) drawings.set('estudebitcoin:markers:pair:BTC:USD', JSON.stringify(markers));
+  if (markers.length) drawings.set('estudebitcoin:markers:BTCUSDT', JSON.stringify(markers));
   const canvasContext = new Proxy({}, { get(target, key) {
     return target[key] ?? (key === 'measureText' ? () => ({ width: 40 })
       : /Gradient$/.test(key) ? () => ({ addColorStop() {} })
@@ -250,7 +250,7 @@ test('desenhos legados preservam schema, duas coordenadas do raio e isolamento p
   h.asset({ symbol: 'ETH' });
   await settle();
   assert.deepEqual(h.state().markerLines, []);
-  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:pair:BTC:USD')), saved);
+  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:BTCUSDT')), saved);
 });
 
 test('atualização real do Ticker respeita GRAPH e configura ativos sem níveis do gráfico', async () => {
@@ -336,7 +336,7 @@ test('V1 e V2 são equivalentes nos seis timeframes, mercados, conversão e sequ
       h.context.AlertEngine.onPriceUpdate('BTC', price);
     }
     assert.equal(h.alerts.length, 2);
-    assert.equal(h.drawings.get('estudebitcoin:markers:pair:BTC:USD'), JSON.stringify(legacyMarkers));
+    assert.equal(h.drawings.get('estudebitcoin:markers:BTCUSDT'), JSON.stringify(legacyMarkers));
     const hasLegacyText = h.drawingCalls.some(([op, text]) => op === 'fillText' && text === 'Marcador legado');
     assert.equal(hasLegacyText, h === v1);
     const input = h.get('preev-right-input');
@@ -646,7 +646,7 @@ test('V2 usa exclusivamente o Raio de Tendência azul (2 cliques), sem submenu l
   assert.equal(saved[0].color, '#2962ff');
   assert.ok([saved[0].t1, saved[0].p1, saved[0].t2, saved[0].p2].every(Number.isFinite));
   assert.ok(Number.isFinite(saved[1].price));
-  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:pair:BTC:USD')), saved);
+  assert.deepEqual(JSON.parse(h.drawings.get('estudebitcoin:markers:BTCUSDT')), saved);
   // Apagar remove primeiro o selecionado (hline) e depois limpa o restante
   h.emit(clearBtn, 'click');
   assert.deepEqual(h.state().markerLines.map(d => d.type), ['ray']);
