@@ -392,6 +392,7 @@ document.addEventListener('DOMContentLoaded', () => {
    * Título do cartão: nome do ativo carregado, ou o par normal do conversor.
    */
   function updateChartTitle() {
+    updateFullscreenWatermark();
     if (!titleEl) return;
     if (externalAsset) {
       const label = externalAsset.label || externalAsset.symbol;
@@ -534,6 +535,40 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     return FS_FRIENDLY_MAP[sym] || visualTicker();
+  }
+  function fullscreenWatermarkData() {
+    if (externalAsset) {
+      const sym = String(externalAsset.symbol || '').trim().toUpperCase();
+      const ticker = friendlyFullscreenTicker();
+      let name = typeof externalAsset.label === 'string' ? externalAsset.label.trim() : '';
+      const catalog = window.EstudeBitcoin?.getTickerCatalog?.();
+      if (catalog?.categories) {
+        for (const tab of ['crypto', 'stocks', 'b3']) {
+          const match = (catalog.categories[tab] || []).find(item => String(item.symbol || '').toUpperCase() === sym);
+          if (match?.label && String(match.label).trim()) {
+            name = String(match.label).trim();
+            break;
+          }
+        }
+      }
+      if (!name || name.toUpperCase() === ticker.toUpperCase() || name.toUpperCase() === sym) {
+        name = '';
+      }
+      return { ticker, name };
+    }
+    const left = String(selectLeft?.value || 'BTC').trim().toUpperCase();
+    const right = String(selectRight?.value || 'USD').trim().toUpperCase();
+    const ticker = left === right ? left : `${left}/${right}`;
+    const name = assetNames[left] || '';
+    return { ticker, name };
+  }
+  function updateFullscreenWatermark() {
+    const tickerEl = document.getElementById('preev-fs-watermark-ticker');
+    const nameEl = document.getElementById('preev-fs-watermark-name');
+    if (!tickerEl && !nameEl) return;
+    const { ticker, name } = fullscreenWatermarkData();
+    if (tickerEl) tickerEl.textContent = ticker;
+    if (nameEl) nameEl.textContent = name;
   }
   function pillTicker() {
     if (!externalAsset) return selectLeft.value;
@@ -905,6 +940,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (v2TickerEl) v2TickerEl.textContent = visualTicker();
       const fsTickerEl = document.getElementById('preev-fs-ticker');
       if (fsTickerEl) fsTickerEl.textContent = friendlyFullscreenTicker();
+      updateFullscreenWatermark();
       visualChart.update({
         candles: visualCandles, mode: chartMode, currency: visualCurrency(),
         // Futures can trade below zero. No price constraint is added to their axis.

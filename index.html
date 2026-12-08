@@ -427,6 +427,30 @@
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__v2-ticker {
       display:none !important;
     }
+    .preev__fs-watermark { display:none; }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-watermark {
+      display:flex; flex-direction:column; align-items:center; justify-content:center;
+      position:absolute; left:50%; top:50%; transform:translate(-50%, -50%);
+      max-width:90%; text-align:center; pointer-events:none;
+      user-select:none; -webkit-user-select:none; z-index:1;
+    }
+    .preev__fs-watermark-ticker {
+      font:700 clamp(36px, 8vw, 84px)/1.05 system-ui,sans-serif; letter-spacing:.02em;
+      color:rgba(255, 255, 255, 0.08); max-width:100%;
+      overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    }
+    .preev__fs-watermark-name {
+      font:500 clamp(14px, 2.4vw, 28px)/1.2 system-ui,sans-serif;
+      color:rgba(255, 255, 255, 0.065); margin-top:6px; max-width:100%;
+      overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    }
+    .preev__fs-watermark-name:empty { display:none; }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-watermark-ticker {
+      color:rgba(15, 23, 42, 0.08);
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-watermark-name {
+      color:rgba(15, 23, 42, 0.065);
+    }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-picker {
       display:inline-flex; align-items:center; justify-content:center;
       position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); z-index:25;
@@ -1618,6 +1642,10 @@
             <output class="preev__v2-ohlc" data-ohlc></output>
             <span data-status hidden></span>
           </div>
+          <div id="preev-fs-watermark" class="preev__fs-watermark" aria-hidden="true">
+            <div id="preev-fs-watermark-ticker" class="preev__fs-watermark-ticker"></div>
+            <div id="preev-fs-watermark-name" class="preev__fs-watermark-name"></div>
+          </div>
           <canvas id="preev-canvas"></canvas>
         </div>
         <div class="preev__footer" style="flex-direction:column;align-items:center;gap:4px;margin-top:auto;">
@@ -2262,7 +2290,7 @@
 <script src="assets/js/chart/dynamicSR.js?v=2"></script>
 <script defer src="assets/js/chart/converter-chart-view.js?v=21"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>
-<script defer src="assets/js/conversor.js?v=33"></script>
+<script defer src="assets/js/conversor.js?v=34"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=33"></script>
 
