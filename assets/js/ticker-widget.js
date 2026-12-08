@@ -970,6 +970,7 @@
     var loader = tab === "crypto" ? fetchCrypto : (tab === "stocks" ? fetchStocks : function () { return fetchB3(assets); });
     var quotesPromise = cache[key] ? Promise.resolve(cache[key]) : loader().then(function (quotes) {
       cache[key] = quotes;
+      try { window.dispatchEvent(new CustomEvent("estudebitcoin:ticker-catalog-updated", { detail: { tab: tab } })); } catch (e) {}
       return quotes;
     });
     // B3 e STOCKS carregam RSI semanal por memos independentes de 1h.
@@ -1172,6 +1173,7 @@
   // mesma função; outras áreas podem chamar a API mínima sem duplicar evento
   // ou regra de rolagem.
   function scrollToConversorIfNeeded() {
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
     var conversor = document.getElementById("conversor");
     if (!conversor) return;
     var cv = conversor.getBoundingClientRect();
@@ -1230,10 +1232,101 @@
       : loadStockInConversor(rawSymbol, rawLabel);
   }
 
+  var categoryFetchInFlight = {};
+  function lookupCatalogQuote(tab, sym, defaultCurrency) {
+    var price = null;
+    var changePct = null;
+    var currency = defaultCurrency || (tab === "b3" ? "BRL" : "USD");
+    var preferred = cache[tab + "|" + activeWindow + (tab === "b3" ? "|" + b3Signature(getB3Assets()) : "")];
+    var list = Array.isArray(preferred) ? preferred : null;
+    if (!list) {
+      var keys = Object.keys(cache);
+      for (var k = 0; k < keys.length; k++) {
+        if (keys[k].indexOf(tab + "|") === 0 && Array.isArray(cache[keys[k]]) && cache[keys[k]].length) { list = cache[keys[k]]; break; }
+      }
+    }
+    if (list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].symbol === sym) {
+          if (typeof list[i].price === "number" && Number.isFinite(list[i].price)) price = list[i].price;
+          if (typeof list[i].changePct === "number" && Number.isFinite(list[i].changePct)) changePct = list[i].changePct;
+          if (list[i].currency) currency = list[i].currency;
+          break;
+        }
+      }
+    }
+    if (typeof livePrices[sym] === "number" && Number.isFinite(livePrices[sym]) && livePrices[sym] > 0) {
+      price = livePrices[sym];
+    }
+    var pure = String(sym || "").replace(/\.SA$/, "");
+    if (price == null && typeof cardPrices[sym] === "number" && Number.isFinite(cardPrices[sym]) && cardPrices[sym] > 0) price = cardPrices[sym];
+    if (price == null && typeof cardPrices[pure] === "number" && Number.isFinite(cardPrices[pure]) && cardPrices[pure] > 0) price = cardPrices[pure];
+    if (changePct == null && typeof cardChangePct[pure] === "number" && Number.isFinite(cardChangePct[pure])) changePct = cardChangePct[pure];
+    if ((price == null || changePct == null) && grid && activeTab === tab) {
+      var cards = grid.querySelectorAll(".tq[data-tq]");
+      for (var j = 0; j < cards.length; j++) {
+        if (cards[j].getAttribute("data-tq") === sym) {
+          if (changePct == null) {
+            var pctEl = cards[j].querySelector(".tqPct");
+            if (pctEl) {
+              var parsedPct = parseFloat(String(pctEl.textContent || "").replace("%", "").replace(",", ".").replace(/[^\d.+-]/g, ""));
+              if (Number.isFinite(parsedPct)) changePct = parsedPct;
+            }
+          }
+          break;
+        }
+      }
+    }
+    return { price: price, changePct: changePct, currency: currency };
+  }
+  function getTickerCatalog() {
+    return {
+      activeTab: activeTab,
+      categories: {
+        crypto: CRYPTO.map(function (c) {
+          var sym = c[0];
+          var q = lookupCatalogQuote("crypto", sym, c[2]);
+          return { category: "crypto", kind: "crypto", symbol: sym, pair: c[1], ticker: sym, label: CRYPTO_NAMES[sym] || sym, price: q.price, currency: q.currency, changePct: q.changePct };
+        }),
+        stocks: STOCKS.map(function (sym) {
+          var q = lookupCatalogQuote("stocks", sym, "USD");
+          return { category: "stocks", kind: "stock", symbol: sym, pair: null, ticker: STOCK_LABELS[sym] || sym, label: STOCK_NAMES[sym] || STOCK_LABELS[sym] || sym, price: q.price, currency: q.currency, changePct: q.changePct };
+        }),
+        b3: getB3Assets().map(function (sym) {
+          var meta = B3_META[sym] || {};
+          var shortLabel = meta.label || sym.replace(/\.SA$/, "");
+          var q = lookupCatalogQuote("b3", sym, sym === "^BVSP" ? "" : "BRL");
+          return { category: "b3", kind: "stock", symbol: sym, pair: null, ticker: shortLabel, label: meta.name || shortLabel, price: q.price, currency: sym === "^BVSP" ? "" : q.currency, changePct: q.changePct };
+        })
+      }
+    };
+  }
+  function ensureTickerCategory(tab) {
+    var target = tab === "stocks" || tab === "b3" ? tab : "crypto";
+    var assets = target === "b3" ? getB3Assets() : null;
+    var key = target + "|" + activeWindow + (target === "b3" ? "|" + b3Signature(assets) : "");
+    if (Array.isArray(cache[key]) && cache[key].length) return Promise.resolve(getTickerCatalog());
+    if (categoryFetchInFlight[key]) return categoryFetchInFlight[key];
+    var loader = target === "crypto" ? fetchCrypto : (target === "stocks" ? fetchStocks : function () { return fetchB3(assets); });
+    categoryFetchInFlight[key] = Promise.resolve().then(loader).then(function (quotes) {
+      if (Array.isArray(quotes) && quotes.length) {
+        cache[key] = quotes;
+        try { window.dispatchEvent(new CustomEvent("estudebitcoin:ticker-catalog-updated", { detail: { tab: target } })); } catch (e) {}
+      }
+      return getTickerCatalog();
+    }).catch(function () {
+      return getTickerCatalog();
+    }).finally(function () {
+      delete categoryFetchInFlight[key];
+    });
+    return categoryFetchInFlight[key];
+  }
   window.EstudeBitcoin = window.EstudeBitcoin || {};
   window.EstudeBitcoin.loadStockInConversor = loadStockInConversor;
   window.EstudeBitcoin.loadCryptoInConversor = loadCryptoInConversor;
   window.EstudeBitcoin.loadAssetInConversor = loadAssetInConversor;
+  window.EstudeBitcoin.getTickerCatalog = getTickerCatalog;
+  window.EstudeBitcoin.ensureTickerCategory = ensureTickerCategory;
 
   grid.addEventListener("click", function (event) {
     if (event.target.closest(".tq-bell, .tq-graham")) return;

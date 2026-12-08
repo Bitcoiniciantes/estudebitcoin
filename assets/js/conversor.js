@@ -404,13 +404,28 @@ document.addEventListener('DOMContentLoaded', () => {
     canvas.setAttribute('aria-label', 'Gráfico de tendência de preço no período selecionado');
   }
 
-  const PILL_SHORT_MAP = {
-    '^BVSP': 'IBOV', '^GSPC': 'S&P', '^NDX': 'NDX',
+  const FS_FRIENDLY_MAP = {
+    '^BVSP': 'IBOV', '^GSPC': 'S&P 500', '^NDX': 'NASDAQ 100',
     'GC=F': 'OURO', 'SI=F': 'PRATA', 'HG=F': 'COBRE', 'BZ=F': 'BRENT'
   };
+  function friendlyFullscreenTicker() {
+    const sym = externalAsset ? String(externalAsset.symbol || '').trim().toUpperCase() : visualTicker();
+    const catalog = window.EstudeBitcoin?.getTickerCatalog?.();
+    if (catalog?.categories) {
+      for (const tab of ['crypto', 'stocks', 'b3']) {
+        const match = (catalog.categories[tab] || []).find(item => String(item.symbol || '').toUpperCase() === sym);
+        if (match?.ticker) return match.ticker;
+      }
+    }
+    return FS_FRIENDLY_MAP[sym] || visualTicker();
+  }
   function pillTicker() {
     if (!externalAsset) return selectLeft.value;
     const sym = String(externalAsset.symbol || '').trim().toUpperCase();
+    const PILL_SHORT_MAP = {
+      '^BVSP': 'IBOV', '^GSPC': 'S&P', '^NDX': 'NDX',
+      'GC=F': 'OURO', 'SI=F': 'PRATA', 'HG=F': 'COBRE', 'BZ=F': 'BRENT'
+    };
     return PILL_SHORT_MAP[sym] || sym.replace(/\.SA$/, '').replace(/USDT$/, '');
   }
 
@@ -770,7 +785,10 @@ document.addEventListener('DOMContentLoaded', () => {
       const reset = visualGeneration !== selectionGeneration;
       visualGeneration = selectionGeneration;
       if (!visualCandles.length) chartState = null;
-      document.getElementById('preev-v2-ticker').textContent = visualTicker();
+      const v2TickerEl = document.getElementById('preev-v2-ticker');
+      if (v2TickerEl) v2TickerEl.textContent = visualTicker();
+      const fsTickerEl = document.getElementById('preev-fs-ticker');
+      if (fsTickerEl) fsTickerEl.textContent = friendlyFullscreenTicker();
       visualChart.update({
         candles: visualCandles, mode: chartMode, currency: visualCurrency(),
         // Futures can trade below zero. No price constraint is added to their axis.
@@ -1612,6 +1630,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const normalized = theme === 'dark' ? 'dark' : 'light';
       const isDark = normalized === 'dark';
       chartWrap.dataset.chartTheme = normalized;
+      if (previewContainer) previewContainer.dataset.chartTheme = normalized;
       if (themeToggle) {
         themeToggle.hidden = false;
         themeToggle.dataset.theme = normalized;
@@ -1664,19 +1683,185 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       }
     });
+    const fullscreenTarget = previewContainer || chartWrap;
     const fullscreenButton = chartWrap.querySelector('[data-fullscreen]');
-    if (!chartWrap.requestFullscreen) fullscreenButton.hidden = true;
+    const requestFs = () => fullscreenTarget.requestFullscreen?.() || fullscreenTarget.webkitRequestFullscreen?.();
+    const exitFs = () => document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+    const isTargetFullscreen = () =>
+      (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget ||
+      fullscreenTarget.classList?.contains('is-chart-fullscreen');
+    if (!fullscreenTarget.requestFullscreen && !fullscreenTarget.webkitRequestFullscreen) {
+      fullscreenButton.hidden = true;
+    }
+
+    const fsPicker = document.getElementById('preev-fs-picker');
+    const fsPrevBtn = document.getElementById('preev-fs-prev');
+    const fsNextBtn = document.getElementById('preev-fs-next');
+    const fsPopover = document.getElementById('preev-fs-popover');
+    const fsGrid = document.getElementById('preev-fs-grid');
+    const fsTabBtns = fsPicker ? fsPicker.querySelectorAll?.('[data-fs-tab]') || [] : [];
+    let fsActiveTab = 'crypto';
+
+    function getCatalog() {
+      return window.EstudeBitcoin?.getTickerCatalog?.() || null;
+    }
+    function currentCatalogSymbol() {
+      if (externalAsset) return String(externalAsset.symbol || '').trim().toUpperCase();
+      const cfg = getChartConfig();
+      if (cfg?.symbol === 'USDTBRL') return 'USDT-BRL';
+      if (cfg?.symbol === 'BTCBRL' || cfg?.symbol === 'BTCUSDT') return 'BTC';
+      return String(selectLeft.value || 'BTC').trim().toUpperCase();
+    }
+    function findCurrentAssetPosition(catalog) {
+      const targetSym = currentCatalogSymbol();
+      const cats = catalog?.categories || {};
+      for (const tab of ['crypto', 'stocks', 'b3']) {
+        const list = cats[tab] || [];
+        const idx = list.findIndex(item => String(item.symbol || '').toUpperCase() === targetSym);
+        if (idx >= 0) return { tab, index: idx, list };
+      }
+      const fallbackTab = cats[fsActiveTab]?.length ? fsActiveTab : (catalog?.activeTab || 'crypto');
+      return { tab: fallbackTab, index: -1, list: cats[fallbackTab] || [] };
+    }
+    function syncFsTabButtons() {
+      const isOpen = Boolean(fsPopover && !fsPopover.hidden);
+      fsTabBtns.forEach(btn => {
+        const active = isOpen && btn.dataset.fsTab === fsActiveTab;
+        btn.classList?.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.setAttribute('aria-expanded', String(active));
+      });
+    }
+    function closeFsPopover() {
+      if (!fsPopover) return;
+      fsPopover.hidden = true;
+      syncFsTabButtons();
+    }
+    function formatChipPrice(item) {
+      const p = item?.price;
+      if (typeof p !== 'number' || !Number.isFinite(p) || p <= 0) return '—';
+      if (String(item.symbol || '').toUpperCase() === '^BVSP') {
+        return p.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+      }
+      const prefix = item.currency === 'BRL' ? 'R$ ' : item.currency === 'USD' ? '$ ' : '';
+      const formatted = window.ConverterChartView?.formatPrice
+        ? window.ConverterChartView.formatPrice(p, item.currency || 'USD')
+        : p.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      return prefix + formatted;
+    }
+    function selectFullscreenAsset(item) {
+      if (!item || !item.symbol) return;
+      closeFsPopover();
+      if (window.EstudeBitcoin?.loadAssetInConversor) {
+        window.EstudeBitcoin.loadAssetInConversor(item.symbol, item.kind, item.label);
+      } else {
+        window.dispatchEvent(new CustomEvent('estudebitcoin:load-asset', {
+          detail: { kind: item.kind, symbol: item.symbol, pair: item.pair || null, label: item.label || item.symbol }
+        }));
+      }
+    }
+    function renderFsPopover() {
+      if (!fsGrid) return;
+      const catalog = getCatalog();
+      const list = catalog?.categories?.[fsActiveTab] || [];
+      const activeSym = currentCatalogSymbol();
+      syncFsTabButtons();
+      fsGrid.innerHTML = '';
+      list.forEach(item => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'preev__fs-chip' + (String(item.symbol || '').toUpperCase() === activeSym ? ' active' : '');
+        chip.dataset.fsSymbol = item.symbol;
+        const symEl = document.createElement('span');
+        symEl.className = 'preev__fs-chip-sym';
+        symEl.textContent = item.ticker || item.symbol;
+        const priceEl = document.createElement('span');
+        priceEl.className = 'preev__fs-chip-price';
+        priceEl.textContent = formatChipPrice(item);
+        const pctEl = document.createElement('span');
+        const ch = item.changePct;
+        const cls = typeof ch === 'number' && Number.isFinite(ch) ? (ch > 0 ? ' up' : ch < 0 ? ' down' : '') : '';
+        pctEl.className = 'preev__fs-chip-pct' + cls;
+        pctEl.textContent = typeof ch === 'number' && Number.isFinite(ch)
+          ? `${ch > 0 ? '+' : ''}${ch.toFixed(2).replace('.', ',')}%`
+          : '—';
+        chip.appendChild(symEl);
+        chip.appendChild(priceEl);
+        chip.appendChild(pctEl);
+        chip.addEventListener('click', e => {
+          e.stopPropagation();
+          selectFullscreenAsset(item);
+        });
+        fsGrid.appendChild(chip);
+      });
+    }
+    function openOrToggleFsCategory(tab) {
+      if (!fsPopover) return;
+      const targetTab = tab || 'crypto';
+      if (!fsPopover.hidden && fsActiveTab === targetTab) {
+        closeFsPopover();
+        return;
+      }
+      fsActiveTab = targetTab;
+      fsPopover.hidden = false;
+      renderFsPopover();
+      const loader = window.EstudeBitcoin?.ensureTickerCategory?.(targetTab);
+      if (loader && typeof loader.then === 'function') {
+        loader.then(() => {
+          if (fsPopover && !fsPopover.hidden && fsActiveTab === targetTab) renderFsPopover();
+        });
+      }
+    }
+    function stepFullscreenAsset(delta) {
+      const catalog = getCatalog();
+      if (!catalog) return;
+      const pos = findCurrentAssetPosition(catalog);
+      if (!pos.list.length) return;
+      fsActiveTab = pos.tab;
+      const nextIndex = pos.index < 0
+        ? (delta > 0 ? 0 : pos.list.length - 1)
+        : (pos.index + delta + pos.list.length) % pos.list.length;
+      selectFullscreenAsset(pos.list[nextIndex]);
+    }
+    if (fsPicker) {
+      ['pointerdown', 'mousedown', 'click'].forEach(evt =>
+        fsPicker.addEventListener(evt, e => e.stopPropagation())
+      );
+    }
+    fsPrevBtn?.addEventListener('click', () => stepFullscreenAsset(-1));
+    fsNextBtn?.addEventListener('click', () => stepFullscreenAsset(1));
+    fsTabBtns.forEach(btn => btn.addEventListener('click', () => {
+      openOrToggleFsCategory(btn.dataset.fsTab || 'crypto');
+    }));
+    window.addEventListener('estudebitcoin:ticker-catalog-updated', () => {
+      if (fsPopover && !fsPopover.hidden) renderFsPopover();
+    });
+    document.addEventListener('click', e => {
+      if (fsPopover && !fsPopover.hidden && fsPicker && !fsPicker.contains?.(e.target)) {
+        closeFsPopover();
+      }
+    });
+
     fullscreenButton.addEventListener('click', async () => {
       try {
-        if (document.fullscreenElement === chartWrap) await document.exitFullscreen();
-        else await chartWrap.requestFullscreen();
+        if ((document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget) await exitFs();
+        else await requestFs();
       } catch (error) {
         console.warn('Tela cheia do gráfico indisponível', error);
       }
     });
-    document.addEventListener('fullscreenchange', () => {
-      fullscreenButton.textContent = document.fullscreenElement === chartWrap ? 'Sair da tela cheia' : 'Tela cheia';
-    });
+    const syncFullscreenUi = () => {
+      const active = (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget;
+      fullscreenTarget.classList?.toggle('is-chart-fullscreen', active);
+      fullscreenButton.textContent = active ? 'Sair da tela cheia' : 'Tela cheia';
+      if (!active) closeFsPopover();
+      visualChart.draw();
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => visualChart.draw());
+      }
+    };
+    document.addEventListener('fullscreenchange', syncFullscreenUi);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
     themeToggle?.addEventListener('click', () => {
       const next = chartWrap.dataset.chartTheme === 'dark' ? 'light' : 'dark';
       applyChartTheme(next, { persist: true, redraw: true });

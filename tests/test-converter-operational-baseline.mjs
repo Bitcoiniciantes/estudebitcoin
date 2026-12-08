@@ -49,6 +49,8 @@ function setup({ chart = 'v1', intercept, markers = [], width = 600, mobile = fa
   canvas.setPointerCapture = () => {};
   const wrap = element();
   wrap.querySelector = selector => selector === 'canvas' ? canvas : get(selector);
+  const fsTabs = Object.fromEntries(['crypto', 'stocks', 'b3'].map(fsTab => [fsTab, element({ fsTab })]));
+  get('preev-fs-picker').querySelectorAll = selector => selector === '[data-fs-tab]' ? Object.values(fsTabs) : [];
   const modes = Object.fromEntries(['line', 'candles'].map(chartType => [chartType, element({ chartType })]));
   const document = {
     ...events(), readyState: 'loading', getElementById: get, createElement: () => element(),
@@ -121,6 +123,7 @@ function setup({ chart = 'v1', intercept, markers = [], width = 600, mobile = fa
     tool: tool => emit(tools[tool], 'click'),
     click: (x, y, type = 'mouseup') => emit(get('preev-canvas'), type, { clientX: x, clientY: y }),
     emit,
+    fsTab: tab => emit(fsTabs[tab], 'click'),
     state: () => plain(context.readBaseline()),
     stats: () => ['high', 'low', 'change'].map(name => get('preev-' + name).textContent)
   };
@@ -822,4 +825,96 @@ test('pílula do ativo usa ticker curto (META) mantendo título completo e valor
   h.asset({ kind: 'stock', symbol: '^BVSP', label: 'Ibovespa' });
   await settle();
   assert.equal(appendedOption?.textContent, 'IBOV');
+});
+
+test('tela cheia usa .preev__container, categorias diretas no topo, cotação+% e rótulo amigável (OURO)', async () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /\.preev__fs-picker\s*\{\s*display:\s*none;\s*\}/, 'seletor oculto fora da tela cheia');
+  assert.match(html, /#conversor \.preev__container:is\(:fullscreen,[^)]+\) \.preev__fs-picker/, 'seletor visível só em tela cheia');
+  assert.match(html, /grid-template-columns:repeat\(6,\s*minmax\(0,\s*1fr\)\)/, 'popover em 6 colunas sem scroll');
+
+  const h = setup({ chart: 'v2' });
+  await settle();
+  const fsPopover = h.get('preev-fs-popover');
+  const fsGrid = h.get('preev-fs-grid');
+  const fsTicker = h.get('preev-fs-ticker');
+  const fsPrev = h.get('preev-fs-prev');
+  const fsNext = h.get('preev-fs-next');
+  fsPopover.hidden = true;
+  const chips = [];
+  const makeNode = orig => () => {
+    const el = orig();
+    el.children = [];
+    el.appendChild = child => { el.children.push(child); return child; };
+    return el;
+  };
+  h.context.document.createElement = makeNode(h.context.document.createElement);
+  fsGrid.appendChild = node => chips.push(node);
+  Object.defineProperty(fsGrid, 'innerHTML', {
+    get: () => '',
+    set: () => { chips.length = 0; }
+  });
+  const loaded = [];
+  const ensured = [];
+  let stocksReady = false;
+  h.context.EstudeBitcoin = {
+    getTickerCatalog: () => ({
+      activeTab: 'crypto',
+      categories: {
+        crypto: [
+          { category: 'crypto', kind: 'crypto', symbol: 'BTC', pair: 'BTCUSDT', ticker: 'BTC', label: 'Bitcoin', price: 46979.78, currency: 'USD', changePct: 0.79 },
+          { category: 'crypto', kind: 'crypto', symbol: 'ETH', pair: 'ETHUSDT', ticker: 'ETH', label: 'Ethereum', price: 2410.5, currency: 'USD', changePct: -0.69 }
+        ],
+        stocks: [
+          { category: 'stocks', kind: 'stock', symbol: 'GC=F', pair: null, ticker: 'OURO', label: 'OURO', price: stocksReady ? 2650.4 : null, currency: 'USD', changePct: stocksReady ? 1.25 : null }
+        ],
+        b3: [
+          { category: 'b3', kind: 'stock', symbol: 'PETR4.SA', pair: null, ticker: 'PETR4', label: 'Petrobras PN', price: 38.4, currency: 'BRL', changePct: -1.1 }
+        ]
+      }
+    }),
+    async ensureTickerCategory(tab) {
+      ensured.push(tab);
+      if (tab === 'stocks') stocksReady = true;
+      return this.getTickerCatalog();
+    },
+    loadAssetInConversor(symbol, kind, label) {
+      loaded.push({ symbol, kind, label });
+      h.asset({ kind, symbol, pair: kind === 'crypto' ? symbol + 'USDT' : null, label });
+      return true;
+    }
+  };
+
+  assert.equal(fsTicker.textContent, 'BTC');
+  // Navegação > vai para ETH e < volta para BTC
+  h.emit(fsNext, 'click');
+  await settle();
+  assert.deepEqual(loaded.at(-1), { symbol: 'ETH', kind: 'crypto', label: 'Ethereum' });
+  assert.equal(fsTicker.textContent, 'ETH');
+  h.emit(fsPrev, 'click');
+  await settle();
+  assert.equal(fsTicker.textContent, 'BTC');
+
+  // Clicar diretamente em STOCKS abre popover, dispara ensureTickerCategory e atualiza preço + %
+  h.fsTab('stocks');
+  assert.equal(fsPopover.hidden, false);
+  await settle();
+  assert.deepEqual(ensured, ['stocks']);
+  assert.equal(chips.length, 1);
+  assert.equal(chips[0].dataset.fsSymbol, 'GC=F');
+  assert.deepEqual(chips[0].children.map(c => c.textContent), ['OURO', '$ 2.650,40', '+1,25%']);
+
+  // Selecionar OURO fecha popover e exibe OURO (não GC=F) no topo
+  h.emit(chips[0], 'click', { stopPropagation() {} });
+  await settle();
+  assert.equal(fsPopover.hidden, true);
+  assert.equal(fsTicker.textContent, 'OURO');
+
+  // Clicar em B3-R$ abre com R$ e clicar novamente em B3-R$ fecha
+  h.fsTab('b3');
+  assert.equal(fsPopover.hidden, false);
+  await settle();
+  assert.deepEqual(chips[0].children.map(c => c.textContent), ['PETR4', 'R$ 38,40', '-1,10%']);
+  h.fsTab('b3');
+  assert.equal(fsPopover.hidden, true, 'clicar novamente na mesma categoria fecha o painel');
 });
