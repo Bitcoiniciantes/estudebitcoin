@@ -424,6 +424,12 @@
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__chart-bar {
       position:relative; min-height:32px; margin-bottom:6px;
     }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) :is(.preev__v2-draw-btn, .preev__chart-type-btn, .preev__v2-tools button, .preev__v2-tools select) {
+      font-size:12px;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__v2-ohlc {
+      font-size:13.2px;
+    }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__v2-ticker {
       display:none !important;
     }
@@ -469,11 +475,11 @@
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav {
       border:0; background:transparent; color:var(--muted); cursor:pointer;
       width:24px; height:26px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center;
-      font:700 16px/1 system-ui,sans-serif; transition:background .15s, color .15s;
+      font:700 19.2px/1 system-ui,sans-serif; transition:background .15s, color .15s;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-current {
       display:inline-flex; align-items:center; justify-content:center;
-      height:26px; padding:0 8px; font:800 13px/1 system-ui,sans-serif; letter-spacing:.03em;
+      height:26px; padding:0 8px; font:800 15.6px/1 system-ui,sans-serif; letter-spacing:.03em;
       color:var(--chart-ink); white-space:nowrap; user-select:none;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav:hover {
@@ -484,7 +490,7 @@
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button {
       border:1px solid var(--grid); border-radius:999px; height:28px; padding:0 11px; cursor:pointer;
-      background:rgba(20,30,47,.94); color:var(--muted); font:700 11px/1 system-ui,sans-serif; letter-spacing:.04em;
+      background:rgba(20,30,47,.94); color:var(--muted); font:700 13.2px/1 system-ui,sans-serif; letter-spacing:.04em;
       display:inline-flex; align-items:center; justify-content:center; white-space:nowrap;
       transition:border-color .15s, color .15s, background .15s;
     }
