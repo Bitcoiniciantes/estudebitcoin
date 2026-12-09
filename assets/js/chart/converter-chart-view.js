@@ -90,6 +90,7 @@
   function mount(panel, {
     kind, candles, currency, limit, axisWidth, overlay, onWindowStats,
     onRaysChange, onRayCreateModeChange, onDrawingsChange, onDrawModeChange,
+    onViewChange, onCrosshairChange, onAxisWidthChange,
     compact = false, navigationEnabled = () => true
   }) {
     const canvas = panel.querySelector('canvas');
@@ -128,6 +129,11 @@
     let scale = 'auto';
     let nonNegative = false;
     let lastStatsKey;
+    let dynamicAxisWidth = null;
+    let externalCrosshairIndex = null;
+    let lastRangeKey = '';
+    let lastCrosshairSent = undefined;
+    let lastMeasuredAxisWidth = 0;
     function publishStats(stats) {
       if (!onWindowStats) return;
       const key = stats ? [currency, stats.low, stats.high, stats.change].join('|') : '';
@@ -301,11 +307,25 @@
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      plot = Math.max(1, width - (axisWidth ?? (width < 600 ? 63 : 82)));
+      const effAxisWidth = dynamicAxisWidth != null ? dynamicAxisWidth : (axisWidth ?? (width < 600 ? 63 : 82));
+      plot = Math.max(1, width - effAxisWidth);
       bottom = height - 32;
       const visible = view.visible;
       const stats = summarize(visible);
       publishStats(stats);
+      if (onViewChange) {
+        const rangeKey = [view.start, view.count, view.slots, view.candles.length, view.candles[0]?.time, view.candles.at(-1)?.time].join('|');
+        if (rangeKey !== lastRangeKey) {
+          lastRangeKey = rangeKey;
+          onViewChange({
+            start: view.start,
+            count: view.count,
+            slots: view.slots,
+            candlesLen: view.candles.length,
+            candles: view.candles
+          });
+        }
+      }
       if (!visible.length) {
         readout.textContent = '';
         lastReadout = '';
@@ -339,10 +359,31 @@
       }
       ctx.font = '12.65px system-ui';
       ctx.fillStyle = color('muted');
+      let maxLabelW = 0;
       for (let i = 0; i <= 5; i++) {
         const price = low + (high - low) * i / 5;
         const label = formatPrice(price, currency, (high - low) / 5);
+        if (onAxisWidthChange && typeof ctx.measureText === 'function') {
+          const wLabel = ctx.measureText(label).width;
+          if (Number.isFinite(wLabel) && wLabel > maxLabelW) maxLabelW = wLabel;
+        }
         ctx.fillText(label, plot + 5, y(price) + 4, width - plot - 6);
+      }
+      if (onAxisWidthChange) {
+        const lastClose = visible.at(-1)?.close;
+        if (Number.isFinite(lastClose) && typeof ctx.measureText === 'function') {
+          const prefix = currency === 'BRL' ? 'R$ ' : currency === 'BTC' ? '₿ ' : currency === 'USDT' ? '' : '$ ';
+          ctx.save();
+          ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+          const liveW = ctx.measureText(prefix + formatPrice(lastClose, currency)).width;
+          ctx.restore();
+          if (Number.isFinite(liveW) && liveW > maxLabelW) maxLabelW = liveW;
+        }
+        const naturalAxisW = Math.max(axisWidth ?? 56, Math.ceil(maxLabelW + 14));
+        if (naturalAxisW !== lastMeasuredAxisWidth) {
+          lastMeasuredAxisWidth = naturalAxisW;
+          onAxisWidthChange(naturalAxisW);
+        }
       }
       grid(plot, 0, plot, bottom);
       grid(0, bottom, width, bottom);
@@ -534,6 +575,18 @@
         } else line(x(index), 0, x(index), bottom, color('muted'));
         if (priceY != null) line(0, priceY, plot, priceY, color('muted'));
         ctx.setLineDash([]);
+      } else if (externalCrosshairIndex != null && visible.length) {
+        const extIdx = clamp(externalCrosshairIndex, 0, visible.length - 1);
+        ctx.setLineDash([4, 4]);
+        line(x(extIdx), 0, x(extIdx), bottom, color('muted'));
+        ctx.setLineDash([]);
+      }
+      if (onCrosshairChange) {
+        const nextCrosshair = (usePinned || inside) ? index : null;
+        if (nextCrosshair !== lastCrosshairSent) {
+          lastCrosshairSent = nextCrosshair;
+          onCrosshairChange(nextCrosshair);
+        }
       }
       ctx.restore();
       overlay?.({ ctx, width, bottom, plot, low, high, y });
@@ -1008,6 +1061,41 @@
         draw();
       },
       draw,
+      resize() { draw(); },
+      getLogicalRange() {
+        return {
+          start: view.start,
+          count: view.count,
+          slots: view.slots,
+          candlesLen: view.candles.length
+        };
+      },
+      getCandles() { return view.candles; },
+      applyRangeAction(action) {
+        if (!action || !view.candles.length) return;
+        if (action.type === 'pan' && Number.isFinite(action.start)) {
+          view.pan(action.start);
+          drawOnFrame();
+        } else if (action.type === 'zoom' && Number.isFinite(action.count) && Number.isFinite(action.anchor) && Number.isFinite(action.ratio)) {
+          view.zoom(action.count, action.anchor, action.ratio);
+          drawOnFrame();
+        }
+      },
+      setAxisWidth(nextWidth) {
+        const normalized = Number.isFinite(nextWidth) && nextWidth > 0 ? Math.round(nextWidth) : null;
+        if (normalized === dynamicAxisWidth) return;
+        dynamicAxisWidth = normalized;
+        draw();
+      },
+      getAxisWidth() {
+        return dynamicAxisWidth != null ? dynamicAxisWidth : (axisWidth ?? (width < 600 ? 63 : 82));
+      },
+      setExternalCrosshair(relIndex) {
+        const normalized = Number.isFinite(relIndex) ? relIndex : null;
+        if (normalized === externalCrosshairIndex) return;
+        externalCrosshairIndex = normalized;
+        drawOnFrame();
+      },
       setDrawings(nextList) {
         drawings = Array.isArray(nextList)
           ? nextList.reduce((acc, item) => {

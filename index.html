@@ -402,6 +402,8 @@
     .preev__chart-wrap--v2 canvas:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
     .preev__chart-wrap--v2 canvas[data-pointer-focus]:focus { outline:none; }
     .preev__fs-picker { display:none; }
+    .preev__fs-rsi-toggle { display:none !important; }
+    .preev__fs-rsi-pane { display:none; }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) {
       --muted:#a5b4ca; --grid:#2b374a; --up:#28e49d; --down:#ff536a; --accent:#86afff;
       --chart-surface:#141e2f; --chart-ink:#edf3fc;
@@ -422,7 +424,11 @@
       margin-bottom:0 !important; padding:0 !important; border-radius:0 !important; position:relative;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__chart-bar {
-      position:relative; min-height:32px; margin-bottom:6px;
+      position:relative; min-height:32px; margin-bottom:6px; z-index:40; overflow:visible;
+      align-items:center; column-gap:6px; row-gap:6px;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__theme-toggle:not([hidden]) {
+      margin-inline-end:0;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) :is(.preev__v2-draw-btn, .preev__chart-type-btn, .preev__v2-tools button, .preev__v2-tools select) {
       font-size:12px;
@@ -457,59 +463,157 @@
     #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-watermark-name {
       color:rgba(15, 23, 42, 0.065);
     }
+    @keyframes preevFsHeroSwap {
+      from { opacity:.62; transform:translateY(2px); }
+      to { opacity:1; transform:translateY(0); }
+    }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-picker {
-      display:inline-flex; align-items:center; justify-content:center;
-      position:absolute; left:50%; top:50%; transform:translate(-50%, -50%); z-index:25;
+      display:flex; align-items:center; justify-content:center;
+      position:static; transform:none; margin-inline:auto; z-index:50; max-width:100%;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-bar {
-      display:inline-flex; align-items:center; gap:8px;
+      display:inline-flex; align-items:center; gap:8px; max-width:100%;
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-pill {
-      display:inline-flex; align-items:center; gap:2px; padding:2px 4px;
-      border:1px solid var(--grid); border-radius:9px;
-      background:rgba(20,30,47,.94); color:var(--chart-ink); box-shadow:0 4px 14px rgba(0,0,0,.32);
-    }
-    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-pill {
-      background:rgba(255,255,255,.96); box-shadow:0 4px 14px rgba(15,23,42,.1);
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-wrap {
+      display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; max-width:100%;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav {
-      border:0; background:transparent; color:var(--muted); cursor:pointer;
-      width:24px; height:26px; border-radius:6px; display:inline-flex; align-items:center; justify-content:center;
-      font:700 19.2px/1 system-ui,sans-serif; transition:background .15s, color .15s;
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-current {
+      border:1px solid var(--grid); background:rgba(20,30,47,.94); color:var(--muted); cursor:pointer;
+      width:30px; height:36px; flex:0 0 30px; border-radius:9px;
       display:inline-flex; align-items:center; justify-content:center;
-      height:26px; padding:0 8px; font:800 15.6px/1 system-ui,sans-serif; letter-spacing:.03em;
-      color:var(--chart-ink); white-space:nowrap; user-select:none;
+      font:700 21px/1 system-ui,sans-serif;
+      transition:border-color .16s ease, background .16s ease, color .16s ease, box-shadow .16s ease;
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav:hover {
-      background:rgba(134,175,255,.14); color:var(--chart-ink);
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs {
-      display:inline-flex; align-items:center; gap:4px;
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button {
-      border:1px solid var(--grid); border-radius:999px; height:28px; padding:0 11px; cursor:pointer;
-      background:rgba(20,30,47,.94); color:var(--muted); font:700 13.2px/1 system-ui,sans-serif; letter-spacing:.04em;
-      display:inline-flex; align-items:center; justify-content:center; white-space:nowrap;
-      transition:border-color .15s, color .15s, background .15s;
-    }
-    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button {
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav {
       background:rgba(255,255,255,.96);
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button:hover {
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav:hover {
+      border-color:#10b981; background:rgba(16,185,129,.14); color:var(--chart-ink);
+      box-shadow:0 0 10px rgba(16,185,129,.18);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-nav:focus-visible {
+      outline:2px solid var(--accent); outline-offset:2px;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero {
+      display:flex; flex-direction:column; justify-content:center; gap:4px;
+      min-width:306px; max-width:396px; flex:0 0 auto; box-sizing:border-box;
+      padding:8px 13px 9px; border-radius:12px;
+      border:1.5px solid #10b981;
+      background:rgba(13,20,34,.96); color:var(--chart-ink);
+      box-shadow:0 0 0 1px rgba(16,185,129,.2), 0 0 18px rgba(16,185,129,.22), 0 6px 16px rgba(0,0,0,.35);
+      transition:border-color .18s ease, box-shadow .18s ease, background .18s ease;
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero {
+      background:rgba(255,255,255,.98); border-color:#059669;
+      box-shadow:0 0 0 1px rgba(5,150,105,.18), 0 0 16px rgba(16,185,129,.18), 0 6px 16px rgba(15,23,42,.1);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero.is-switching .preev__fs-hero-top,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero.is-switching .preev__fs-hero-bottom {
+      animation:preevFsHeroSwap .18s ease-out;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-top {
+      display:flex; align-items:center; gap:8px; min-width:0;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-icon {
+      display:inline-flex; align-items:center; justify-content:center;
+      width:22px; height:22px; flex:0 0 22px; border-radius:50%;
+      font:800 12px/1 system-ui,sans-serif; letter-spacing:0;
+      background:rgba(134,175,255,.16); color:var(--chart-ink);
+      border:1px solid rgba(134,175,255,.28); user-select:none;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-icon--btc {
+      background:#F7931A; color:#ffffff; border-color:transparent; font-size:13px;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-icon--stocks {
+      background:rgba(134,175,255,.18); color:#bfdbfe; border-color:rgba(134,175,255,.35);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-icon--b3 {
+      background:rgba(16,185,129,.18); color:#6ee7b7; border-color:rgba(16,185,129,.35);
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-icon:not(.preev__fs-icon--btc) {
+      background:rgba(23,35,56,.08); color:#172338; border-color:rgba(23,35,56,.16);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-current {
+      display:inline-flex; align-items:center; min-width:0;
+      font:800 15px/1.15 system-ui,sans-serif; letter-spacing:.03em;
+      color:var(--chart-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:none;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-bottom {
+      display:flex; align-items:baseline; justify-content:space-between; gap:12px; min-width:0;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-price {
+      font:800 22px/1.12 ui-monospace,SFMono-Regular,Consolas,monospace;
+      font-variant-numeric:tabular-nums; letter-spacing:-.01em;
+      color:var(--chart-ink); white-space:nowrap; flex:0 0 auto;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-change {
+      display:inline-flex; align-items:baseline; gap:5px;
+      font:700 17px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace;
+      font-variant-numeric:tabular-nums; color:var(--muted);
+      white-space:nowrap; flex:0 0 auto;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-change.up { color:var(--up); }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-change.down { color:var(--down); }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-arrow {
+      font-size:13px; line-height:1;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-period {
+      font:600 15px/1.1 system-ui,sans-serif; opacity:.88;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-controls {
+      display:inline-flex; align-items:center; gap:8px; flex-wrap:nowrap;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs {
+      display:inline-flex; align-items:center; gap:6px;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others {
+      border:1px solid var(--grid); border-radius:999px; height:32px; padding:0 11px; cursor:pointer;
+      background:rgba(20,30,47,.94); color:var(--muted); font:700 12.5px/1 system-ui,sans-serif; letter-spacing:.03em;
+      display:inline-flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap;
+      transition:border-color .16s ease, color .16s ease, background .16s ease, box-shadow .16s ease;
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button,
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others {
+      background:rgba(255,255,255,.96);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button:hover,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others:hover {
       border-color:var(--accent); color:var(--chart-ink);
     }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button:focus-visible,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others:focus-visible,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip:focus-visible {
+      outline:2px solid var(--accent); outline-offset:2px;
+    }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button.active {
-      background:#10b981; border-color:#10b981; color:#052e16;
+      background:rgba(16,185,129,.16); border-color:#10b981; color:#edf3fc;
+      box-shadow:0 0 12px rgba(16,185,129,.22);
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button.active {
+      background:rgba(16,185,129,.14); border-color:#059669; color:#065f46;
+      box-shadow:0 0 10px rgba(16,185,129,.16);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others {
+      color:var(--chart-ink); letter-spacing:.01em;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others[aria-expanded="true"] {
+      border-color:#10b981; background:rgba(16,185,129,.14); color:var(--chart-ink);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others-caret {
+      display:inline-block; font-size:11px; line-height:1; transition:transform .16s ease;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others[aria-expanded="true"] .preev__fs-others-caret {
+      transform:rotate(180deg);
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-popover {
       position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%);
-      width:min(92vw, 940px); overflow:visible;
+      width:min(calc(100vw - 28px), 940px); max-height:min(62vh, 460px);
+      overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
       padding:10px; border-radius:12px; border:1px solid var(--grid);
-      background:rgba(16,24,39,.96); color:var(--chart-ink);
-      box-shadow:0 18px 42px rgba(0,0,0,.55); backdrop-filter:blur(12px);
-      box-sizing:border-box; z-index:30;
+      background:rgba(16,24,39,.97); color:var(--chart-ink);
+      box-shadow:0 18px 42px rgba(0,0,0,.58); backdrop-filter:blur(12px);
+      box-sizing:border-box; z-index:80;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-popover[hidden] {
       display:none;
@@ -521,10 +625,10 @@
       display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:6px;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip {
-      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px;
-      padding:6px 5px; border-radius:8px; border:1px solid var(--grid); cursor:pointer;
+      display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
+      padding:7px 6px; border-radius:8px; border:1px solid var(--grid); cursor:pointer;
       background:rgba(255,255,255,.03); color:var(--chart-ink); text-align:center;
-      transition:border-color .15s, background .15s; min-width:0;
+      transition:border-color .15s, background .15s, box-shadow .15s; min-width:0;
     }
     #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip {
       background:rgba(15,23,42,.025);
@@ -534,19 +638,129 @@
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip.active {
       border-color:#10b981; background:rgba(16,185,129,.18);
+      box-shadow:0 0 0 1px rgba(16,185,129,.2);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-head {
+      display:inline-flex; align-items:center; justify-content:center; gap:5px; max-width:100%; min-width:0;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-icon {
+      width:16px; height:16px; flex:0 0 16px; font-size:9.5px;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-icon.preev__fs-icon--btc {
+      font-size:10.5px;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-sym {
       font:700 11px/1.15 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-price {
-      font:600 10.5px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--chart-ink); opacity:.86;
+      font:600 10.5px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums;
+      color:var(--chart-ink); opacity:.88;
       white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-pct {
-      font:700 10px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--muted);
+      font:700 10px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums;
+      color:var(--muted); white-space:nowrap;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-pct.up { color:var(--up); }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-chip-pct.down { color:var(--down); }
+    @media (max-width: 1279px) {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-picker {
+        order:-10; flex:1 0 100%; width:100%; margin-inline:0; justify-content:center;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__theme-toggle:not([hidden]) {
+        margin-inline-end:auto;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-grid {
+        grid-template-columns:repeat(4, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 768px) {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-picker {
+        justify-content:stretch;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-bar {
+        flex-direction:column; align-items:stretch; width:100%; gap:8px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-wrap {
+        width:100%;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero {
+        flex:1 1 auto; width:auto; min-width:0; max-width:none; padding:8px 12px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-price {
+        font-size:20px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-controls {
+        width:100%; flex-wrap:wrap; gap:6px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs {
+        flex-wrap:wrap; gap:6px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-tabs button,
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-others {
+        height:30px; padding:0 11px; font-size:12px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-popover {
+        left:0; right:0; transform:none; width:100%; max-height:55vh;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-grid {
+        grid-template-columns:repeat(3, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 480px) {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-change {
+        font-size:15.5px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-hero-period {
+        font-size:13.5px;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-grid {
+        grid-template-columns:repeat(2, minmax(0, 1fr));
+      }
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-rsi-toggle {
+      display:inline-flex !important; align-items:center; justify-content:center;
+      min-height:25px; padding:3px 9px; border-radius:5px;
+      border:1px solid var(--grid); background:var(--chart-surface); color:var(--chart-ink);
+      font-weight:700; cursor:pointer;
+      transition:border-color .15s, background .15s, color .15s;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-rsi-toggle:hover {
+      border-color:#a855f7; color:#c084fc;
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-rsi-toggle:hover {
+      border-color:#7c3aed; color:#7c3aed;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-rsi-toggle[aria-pressed="true"] {
+      background:#9333ea !important; border-color:#a855f7 !important; color:#ffffff !important;
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__fs-rsi-toggle[aria-pressed="true"] {
+      background:#7c3aed !important; border-color:#7c3aed !important; color:#ffffff !important;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen).has-fs-rsi .preev__fs-watermark {
+      top:40%;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen).has-fs-rsi .preev__chart-wrap--v2 > canvas#preev-canvas {
+      flex:3 1 0;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen).has-fs-rsi .preev__fs-rsi-pane {
+      display:flex; flex:1 1 0; min-height:0; height:0; width:100%;
+      position:relative; box-sizing:border-box;
+      border-top:1px solid var(--grid); background:var(--chart-surface); z-index:2;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen).has-fs-rsi .preev__fs-rsi-pane canvas {
+      flex:1 1 auto; width:100% !important; height:100% !important; min-height:0;
+      display:block; touch-action:none;
+      -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+    }
+    @media (max-width: 768px) {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen).has-fs-rsi .preev__chart-wrap--v2 > canvas#preev-canvas {
+        flex:4 1 0;
+      }
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen).has-fs-rsi .preev__fs-rsi-pane {
+        flex:1 1 0;
+      }
+    }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, .is-chart-fullscreen) .preev__footer {
       flex:0 0 auto; margin-top:4px !important; padding-top:6px;
       border-top:1px solid var(--grid); gap:4px !important;
@@ -1621,15 +1835,27 @@
           <button id="preev-theme-toggle" class="preev__chart-type-btn preev__theme-toggle" type="button" hidden aria-pressed="false" aria-label="Ativar modo escuro no gráfico" title="Modo escuro (Noite)"></button>
           <div id="preev-fs-picker" class="preev__fs-picker">
             <div class="preev__fs-bar" role="group" aria-label="Trocar ativo em tela cheia">
-              <div class="preev__fs-pill">
+              <div class="preev__fs-hero-wrap">
                 <button id="preev-fs-prev" class="preev__fs-nav" type="button" aria-label="Ativo anterior" title="Ativo anterior">&#8249;</button>
-                <span id="preev-fs-ticker" class="preev__fs-current">BTC</span>
+                <div id="preev-fs-hero" class="preev__fs-hero">
+                  <div class="preev__fs-hero-top">
+                    <span id="preev-fs-icon" class="preev__fs-icon preev__fs-icon--btc" aria-hidden="true">&#8383;</span>
+                    <span id="preev-fs-ticker" class="preev__fs-current">BTC</span>
+                  </div>
+                  <div class="preev__fs-hero-bottom">
+                    <span id="preev-fs-price" class="preev__fs-hero-price">—</span>
+                    <span id="preev-fs-change" class="preev__fs-hero-change">—</span>
+                  </div>
+                </div>
                 <button id="preev-fs-next" class="preev__fs-nav" type="button" aria-label="Próximo ativo" title="Próximo ativo">&#8250;</button>
               </div>
-              <div class="preev__fs-tabs" role="tablist" aria-label="Categoria de ativos">
-                <button type="button" role="tab" data-fs-tab="crypto" aria-selected="false" aria-expanded="false">CRIPTO</button>
-                <button type="button" role="tab" data-fs-tab="stocks" aria-selected="false" aria-expanded="false">STOCKS</button>
-                <button type="button" role="tab" data-fs-tab="b3" aria-selected="false" aria-expanded="false">B3-R$</button>
+              <div class="preev__fs-controls">
+                <div class="preev__fs-tabs" role="tablist" aria-label="Categoria de ativos">
+                  <button type="button" role="tab" data-fs-tab="crypto" aria-selected="true" aria-expanded="false">CRIPTO</button>
+                  <button type="button" role="tab" data-fs-tab="stocks" aria-selected="false" aria-expanded="false">STOCKS</button>
+                  <button type="button" role="tab" data-fs-tab="b3" aria-selected="false" aria-expanded="false">B3-R$</button>
+                </div>
+                <button id="preev-fs-others" class="preev__fs-others" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="preev-fs-popover">Outros ativos <span class="preev__fs-others-caret" aria-hidden="true">&#9662;</span></button>
               </div>
             </div>
             <div id="preev-fs-popover" class="preev__fs-popover" hidden role="dialog" aria-label="Selecionar ativo">
@@ -1637,6 +1863,7 @@
             </div>
           </div>
           <button id="preev-sr-toggle" class="preev__chart-type-btn" type="button" aria-pressed="false" title="S/R Dinâmico — Suporte e Resistência da última vela fechada">S/R</button>
+          <button id="preev-fs-rsi-toggle" class="preev__chart-type-btn preev__fs-rsi-toggle" type="button" aria-pressed="false" title="Painel RSI 14 (somente em tela cheia)">RSI</button>
             <div class="preev__v2-tools" hidden>
               <select data-scale aria-label="Escala de preços"><option value="auto">Auto</option><option value="manual">Manual</option></select>
               <button data-now type="button">Agora</button>
@@ -2294,9 +2521,10 @@
 <script src="assets/js/risk-engine/risk-portfolio-panel.js?v=4"></script>
 <script src="assets/js/services/alertEngine.js"></script>
 <script src="assets/js/chart/dynamicSR.js?v=2"></script>
-<script defer src="assets/js/chart/converter-chart-view.js?v=21"></script>
+<script defer src="assets/js/chart/converter-chart-view.js?v=22"></script>
+<script defer src="assets/js/chart/fullscreen-rsi-pane.js?v=1"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>
-<script defer src="assets/js/conversor.js?v=34"></script>
+<script defer src="assets/js/conversor.js?v=35"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=33"></script>
 

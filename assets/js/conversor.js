@@ -38,6 +38,8 @@ document.addEventListener('DOMContentLoaded', () => {
   let historyAbortController = null;
   let selectionGeneration = 0;
   let visualChart = null;
+  let syncFsHeroDisplay = null;
+  let syncFsRsiData = null;
   let visualGeneration = -1;
   let visualHistoryRequest = null;
   let visualCandles = [];
@@ -940,12 +942,14 @@ document.addEventListener('DOMContentLoaded', () => {
       if (v2TickerEl) v2TickerEl.textContent = visualTicker();
       const fsTickerEl = document.getElementById('preev-fs-ticker');
       if (fsTickerEl) fsTickerEl.textContent = friendlyFullscreenTicker();
+      if (syncFsHeroDisplay) syncFsHeroDisplay();
       updateFullscreenWatermark();
       visualChart.update({
         candles: visualCandles, mode: chartMode, currency: visualCurrency(),
         // Futures can trade below zero. No price constraint is added to their axis.
         nonNegative: !isExternalStock() || !/=F$/i.test(externalAsset.symbol)
       }, reset);
+      if (syncFsRsiData) syncFsRsiData();
       return;
     }
     if (!candlesHistory.length) return;
@@ -1076,6 +1080,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function drawLivePrice() {
     if (!chartState || !candlesHistory.length) return;
     const { w, h } = chartState;
+    const axisX = chartState.plot != null ? chartState.plot : (w - AXIS_W);
     const yFn = chartState.priceY || chartState.yOf;
     if (!yFn) return;
     const last = candlesHistory[candlesHistory.length - 1].close;
@@ -1083,7 +1088,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const ctx = canvas.getContext('2d');
     ctx.save();
     ctx.setLineDash([8, 4]);
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w - AXIS_W, y);
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(axisX, y);
     const accent = visualChart ? getComputedStyle(chartWrap).getPropertyValue('--accent').trim() : '';
     ctx.strokeStyle = accent || 'rgba(21, 101, 192, 0.5)'; ctx.lineWidth = 1.2; ctx.stroke();
     ctx.setLineDash([]);
@@ -1096,11 +1101,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const tw = ctx.measureText(label).width;
     const yClamped = Math.max(9, Math.min(h - 9, y));
     ctx.fillStyle = accent || 'rgba(74, 222, 128, 0.30)';
-    ctx.fillRect(w - AXIS_W, yClamped - 9, tw + 8, 18);
+    ctx.fillRect(axisX, yClamped - 9, Math.max(w - axisX, tw + 8), 18);
     ctx.fillStyle = accent ? getComputedStyle(chartWrap).getPropertyValue('--chart-surface').trim() : '#0B2D5C';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, w - AXIS_W + 4, yClamped);
+    ctx.fillText(label, axisX + 4, yClamped);
     ctx.restore();
   }
 
@@ -1815,8 +1820,35 @@ document.addEventListener('DOMContentLoaded', () => {
       if (persist) {
         try { localStorage.setItem(CHART_THEME_KEY, normalized); } catch {}
       }
-      if (redraw && visualChart) visualChart.draw();
+      if (redraw && visualChart) {
+        visualChart.draw();
+        if (fsRsiPane) fsRsiPane.draw();
+      }
     };
+    let fsRsiPane = null;
+    let fsRsiHost = null;
+    let syncingRsiRange = false;
+    let syncingRsiCrosshair = false;
+    let mainNaturalAxisWidth = AXIS_W;
+    let rsiNaturalAxisWidth = AXIS_W;
+    let axisSyncRaf = null;
+    let emptyRsiTimer = null;
+    function scheduleAxisWidthSync() {
+      if (!fsRsiPane || !visualChart) return;
+      if (axisSyncRaf != null) return;
+      const apply = () => {
+        axisSyncRaf = null;
+        if (!fsRsiPane || !visualChart) return;
+        const target = Math.max(AXIS_W, mainNaturalAxisWidth, rsiNaturalAxisWidth);
+        visualChart.setAxisWidth?.(target);
+        fsRsiPane.setAxisWidth?.(target);
+      };
+      if (typeof window.requestAnimationFrame === 'function') {
+        axisSyncRaf = window.requestAnimationFrame(apply);
+      } else {
+        apply();
+      }
+    }
     applyChartTheme(readSavedChartTheme() || 'dark', { redraw: false });
     const srContext = new Proxy(canvas.getContext('2d'), {
       get(target, key) {
@@ -1871,12 +1903,36 @@ document.addEventListener('DOMContentLoaded', () => {
         v2Change.textContent = change == null ? '—' : `${change < 0 ? '▼' : '▲'} ${Math.abs(change).toFixed(2)}%`;
         v2Change.className = `preev__stat-item change-indicator ${direction}`;
       },
-      overlay({ width, bottom, low, high, y }) {
-        chartState = { w: width, h: bottom, mode: chartMode, min: low, range: high - low, priceY: y };
+      overlay({ width, bottom, plot, low, high, y }) {
+        chartState = { w: width, h: bottom, plot, mode: chartMode, min: low, range: high - low, priceY: y };
         drawLivePrice();
         const sr = window.DynamicSR?.getLevels();
         if (sr?.symbol === getSRSymbol() && sr?.timeframe === activeTimeframe) {
           window.DynamicSR.draw(srContext, chartState, visualCurrency());
+        }
+      },
+      onViewChange(range) {
+        if (!fsRsiPane || syncingRsiRange) return;
+        syncingRsiRange = true;
+        try {
+          fsRsiPane.setLogicalRange(range);
+        } finally {
+          syncingRsiRange = false;
+        }
+      },
+      onCrosshairChange(relIndex) {
+        if (!fsRsiPane || syncingRsiCrosshair) return;
+        syncingRsiCrosshair = true;
+        try {
+          fsRsiPane.setExternalCrosshair(relIndex);
+        } finally {
+          syncingRsiCrosshair = false;
+        }
+      },
+      onAxisWidthChange(naturalW) {
+        if (Number.isFinite(naturalW) && naturalW > 0) {
+          mainNaturalAxisWidth = naturalW;
+          if (fsRsiPane) scheduleAxisWidthSync();
         }
       }
     });
@@ -1892,12 +1948,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const fsPicker = document.getElementById('preev-fs-picker');
+    const fsHero = document.getElementById('preev-fs-hero');
+    const fsIconEl = document.getElementById('preev-fs-icon');
+    const fsTickerEl = document.getElementById('preev-fs-ticker');
+    const fsPriceEl = document.getElementById('preev-fs-price');
+    const fsChangeEl = document.getElementById('preev-fs-change');
     const fsPrevBtn = document.getElementById('preev-fs-prev');
     const fsNextBtn = document.getElementById('preev-fs-next');
+    const fsOthersBtn = document.getElementById('preev-fs-others');
     const fsPopover = document.getElementById('preev-fs-popover');
     const fsGrid = document.getElementById('preev-fs-grid');
     const fsTabBtns = fsPicker ? fsPicker.querySelectorAll?.('[data-fs-tab]') || [] : [];
     let fsActiveTab = 'crypto';
+    let lastFsHeroSymbol = '';
+    const fsLiveQuotes = new Map();
 
     function getCatalog() {
       return window.EstudeBitcoin?.getTickerCatalog?.() || null;
@@ -1909,6 +1973,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (cfg?.symbol === 'BTCBRL' || cfg?.symbol === 'BTCUSDT') return 'BTC';
       return String(selectLeft.value || 'BTC').trim().toUpperCase();
     }
+    function inferAssetCategory(sym) {
+      if (externalAsset?.kind === 'stock') {
+        return /\.SA$|^\^BVSP$/i.test(String(sym || '')) ? 'b3' : 'stocks';
+      }
+      return 'crypto';
+    }
     function findCurrentAssetPosition(catalog) {
       const targetSym = currentCatalogSymbol();
       const cats = catalog?.categories || {};
@@ -1917,21 +1987,131 @@ document.addEventListener('DOMContentLoaded', () => {
         const idx = list.findIndex(item => String(item.symbol || '').toUpperCase() === targetSym);
         if (idx >= 0) return { tab, index: idx, list };
       }
-      const fallbackTab = cats[fsActiveTab]?.length ? fsActiveTab : (catalog?.activeTab || 'crypto');
+      const inferred = inferAssetCategory(targetSym);
+      const fallbackTab = cats[inferred]?.length ? inferred : (cats[fsActiveTab]?.length ? fsActiveTab : (catalog?.activeTab || 'crypto'));
       return { tab: fallbackTab, index: -1, list: cats[fallbackTab] || [] };
+    }
+    function resolveFsQuote(item) {
+      if (!item) return null;
+      const sym = String(item.symbol || '').trim().toUpperCase();
+      const live = fsLiveQuotes.get(sym);
+      if (!live) return item;
+      const price = typeof live.price === 'number' && Number.isFinite(live.price) && live.price > 0
+        ? live.price
+        : item.price;
+      const changePct = typeof live.changePct === 'number' && Number.isFinite(live.changePct)
+        ? live.changePct
+        : item.changePct;
+      return { ...item, price, changePct };
+    }
+    function fsPeriodLabel(tab) {
+      return tab === 'crypto' ? '24h' : 'Dia';
+    }
+    function applyFsIcon(el, item, tab) {
+      if (!el) return;
+      const sym = String(item?.symbol || '').trim().toUpperCase();
+      const ticker = String(item?.ticker || sym || '?').trim();
+      const isBtc = sym === 'BTC' || sym === 'BTCUSDT' || sym === 'BTCBRL';
+      const baseClass = el.classList.contains('preev__fs-chip-icon')
+        ? 'preev__fs-icon preev__fs-chip-icon'
+        : 'preev__fs-icon';
+      if (isBtc) {
+        el.className = `${baseClass} preev__fs-icon--btc`;
+        el.textContent = '\u20BF';
+        return;
+      }
+      const catMod = tab === 'stocks' ? ' preev__fs-icon--stocks' : tab === 'b3' ? ' preev__fs-icon--b3' : '';
+      el.className = baseClass + catMod;
+      if (sym === 'USDT-BRL') {
+        el.textContent = '$';
+        return;
+      }
+      const clean = ticker.replace(/^[^A-Za-z0-9]+/, '');
+      el.textContent = (clean[0] || ticker[0] || '?').toUpperCase();
+    }
+    function formatChipChange(ch) {
+      if (typeof ch !== 'number' || !Number.isFinite(ch)) return { cls: '', text: '—', rounded: null };
+      const rounded = Math.round(ch * 100) / 100;
+      if (rounded === 0) return { cls: '', text: '0,00%', rounded: 0 };
+      const cls = rounded > 0 ? ' up' : ' down';
+      const prefix = rounded > 0 ? '+' : '';
+      return { cls, text: `${prefix}${rounded.toFixed(2).replace('.', ',')}%`, rounded };
+    }
+    function renderFsHeroChange(el, ch, period) {
+      if (!el) return;
+      const info = formatChipChange(ch);
+      el.textContent = '';
+      el.className = 'preev__fs-hero-change' + info.cls;
+      if (info.rounded === null) {
+        el.textContent = '—';
+        return;
+      }
+      if (info.rounded !== 0) {
+        const arrow = document.createElement('span');
+        arrow.className = 'preev__fs-hero-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = info.rounded > 0 ? '\u25B2' : '\u25BC';
+        el.appendChild(arrow);
+      }
+      const val = document.createElement('span');
+      val.textContent = info.text;
+      el.appendChild(val);
+      const per = document.createElement('span');
+      per.className = 'preev__fs-hero-period';
+      per.textContent = period;
+      el.appendChild(per);
     }
     function syncFsTabButtons() {
       const isOpen = Boolean(fsPopover && !fsPopover.hidden);
       fsTabBtns.forEach(btn => {
-        const active = isOpen && btn.dataset.fsTab === fsActiveTab;
+        const active = btn.dataset.fsTab === fsActiveTab;
         btn.classList?.toggle('active', active);
         btn.setAttribute('aria-selected', String(active));
-        btn.setAttribute('aria-expanded', String(active));
+        btn.setAttribute('aria-expanded', String(isOpen && active));
       });
+      if (fsOthersBtn) {
+        fsOthersBtn.setAttribute('aria-expanded', String(isOpen));
+      }
     }
+    function renderFsHero() {
+      if (!fsHero) return;
+      const catalog = getCatalog();
+      const targetSym = currentCatalogSymbol();
+      const pos = findCurrentAssetPosition(catalog);
+      const rawItem = pos.index >= 0
+        ? pos.list[pos.index]
+        : {
+            symbol: targetSym,
+            ticker: friendlyFullscreenTicker(),
+            currency: visualCurrency(),
+            price: null,
+            changePct: null
+          };
+      const item = resolveFsQuote(rawItem);
+      const tab = pos.index >= 0 ? pos.tab : inferAssetCategory(targetSym);
+      applyFsIcon(fsIconEl, item, tab);
+      if (fsTickerEl) fsTickerEl.textContent = item.ticker || friendlyFullscreenTicker();
+      if (fsPriceEl) fsPriceEl.textContent = formatChipPrice(item);
+      renderFsHeroChange(fsChangeEl, item.changePct, fsPeriodLabel(tab));
+      if (!fsPopover || fsPopover.hidden) {
+        fsActiveTab = tab;
+        syncFsTabButtons();
+      }
+      if (lastFsHeroSymbol && lastFsHeroSymbol !== targetSym) {
+        fsHero.classList.remove('is-switching');
+        void fsHero.offsetWidth;
+        fsHero.classList.add('is-switching');
+      }
+      lastFsHeroSymbol = targetSym;
+    }
+    syncFsHeroDisplay = renderFsHero;
     function closeFsPopover() {
       if (!fsPopover) return;
       fsPopover.hidden = true;
+      const catalog = getCatalog();
+      if (catalog) {
+        fsActiveTab = findCurrentAssetPosition(catalog).tab;
+      }
       syncFsTabButtons();
     }
     function formatChipPrice(item) {
@@ -1957,6 +2137,28 @@ document.addEventListener('DOMContentLoaded', () => {
         }));
       }
     }
+    function patchFsChipInPlace(sym) {
+      if (!fsGrid || !fsPopover || fsPopover.hidden) return;
+      const catalog = getCatalog();
+      const list = catalog?.categories?.[fsActiveTab] || [];
+      const found = list.find(item => String(item.symbol || '').toUpperCase() === sym);
+      if (!found) return;
+      const resolved = resolveFsQuote(found);
+      const chips = fsGrid.querySelectorAll('.preev__fs-chip');
+      for (const chip of chips) {
+        if (String(chip.dataset.fsSymbol || '').toUpperCase() === sym) {
+          const priceEl = chip.querySelector('.preev__fs-chip-price');
+          const pctEl = chip.querySelector('.preev__fs-chip-pct');
+          if (priceEl) priceEl.textContent = formatChipPrice(resolved);
+          if (pctEl) {
+            const chInfo = formatChipChange(resolved.changePct);
+            pctEl.className = 'preev__fs-chip-pct' + chInfo.cls;
+            pctEl.textContent = chInfo.text;
+          }
+          break;
+        }
+      }
+    }
     function renderFsPopover() {
       if (!fsGrid) return;
       const catalog = getCatalog();
@@ -1964,25 +2166,33 @@ document.addEventListener('DOMContentLoaded', () => {
       const activeSym = currentCatalogSymbol();
       syncFsTabButtons();
       fsGrid.innerHTML = '';
-      list.forEach(item => {
+      list.forEach(rawItem => {
+        const item = resolveFsQuote(rawItem);
+        const isCurrent = String(item.symbol || '').toUpperCase() === activeSym;
         const chip = document.createElement('button');
         chip.type = 'button';
-        chip.className = 'preev__fs-chip' + (String(item.symbol || '').toUpperCase() === activeSym ? ' active' : '');
+        chip.className = 'preev__fs-chip' + (isCurrent ? ' active' : '');
         chip.dataset.fsSymbol = item.symbol;
+        if (isCurrent) chip.setAttribute('aria-current', 'true');
+        const headEl = document.createElement('span');
+        headEl.className = 'preev__fs-chip-head';
+        const iconEl = document.createElement('span');
+        iconEl.className = 'preev__fs-icon preev__fs-chip-icon';
+        iconEl.setAttribute('aria-hidden', 'true');
+        applyFsIcon(iconEl, item, fsActiveTab);
         const symEl = document.createElement('span');
         symEl.className = 'preev__fs-chip-sym';
         symEl.textContent = item.ticker || item.symbol;
+        headEl.appendChild(iconEl);
+        headEl.appendChild(symEl);
         const priceEl = document.createElement('span');
         priceEl.className = 'preev__fs-chip-price';
         priceEl.textContent = formatChipPrice(item);
         const pctEl = document.createElement('span');
-        const ch = item.changePct;
-        const cls = typeof ch === 'number' && Number.isFinite(ch) ? (ch > 0 ? ' up' : ch < 0 ? ' down' : '') : '';
-        pctEl.className = 'preev__fs-chip-pct' + cls;
-        pctEl.textContent = typeof ch === 'number' && Number.isFinite(ch)
-          ? `${ch > 0 ? '+' : ''}${ch.toFixed(2).replace('.', ',')}%`
-          : '—';
-        chip.appendChild(symEl);
+        const chInfo = formatChipChange(item.changePct);
+        pctEl.className = 'preev__fs-chip-pct' + chInfo.cls;
+        pctEl.textContent = chInfo.text;
+        chip.appendChild(headEl);
         chip.appendChild(priceEl);
         chip.appendChild(pctEl);
         chip.addEventListener('click', e => {
@@ -1992,6 +2202,20 @@ document.addEventListener('DOMContentLoaded', () => {
         fsGrid.appendChild(chip);
       });
     }
+    function openFsPopoverForTab(tab) {
+      if (!fsPopover) return;
+      const targetTab = tab || fsActiveTab || 'crypto';
+      fsActiveTab = targetTab;
+      fsPopover.hidden = false;
+      renderFsPopover();
+      const loader = window.EstudeBitcoin?.ensureTickerCategory?.(targetTab);
+      if (loader && typeof loader.then === 'function') {
+        loader.then(() => {
+          renderFsHero();
+          if (fsPopover && !fsPopover.hidden && fsActiveTab === targetTab) renderFsPopover();
+        });
+      }
+    }
     function openOrToggleFsCategory(tab) {
       if (!fsPopover) return;
       const targetTab = tab || 'crypto';
@@ -1999,15 +2223,15 @@ document.addEventListener('DOMContentLoaded', () => {
         closeFsPopover();
         return;
       }
-      fsActiveTab = targetTab;
-      fsPopover.hidden = false;
-      renderFsPopover();
-      const loader = window.EstudeBitcoin?.ensureTickerCategory?.(targetTab);
-      if (loader && typeof loader.then === 'function') {
-        loader.then(() => {
-          if (fsPopover && !fsPopover.hidden && fsActiveTab === targetTab) renderFsPopover();
-        });
+      openFsPopoverForTab(targetTab);
+    }
+    function toggleFsOthers() {
+      if (!fsPopover) return;
+      if (!fsPopover.hidden) {
+        closeFsPopover();
+        return;
       }
+      openFsPopoverForTab(fsActiveTab);
     }
     function stepFullscreenAsset(delta) {
       const catalog = getCatalog();
@@ -2027,16 +2251,164 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     fsPrevBtn?.addEventListener('click', () => stepFullscreenAsset(-1));
     fsNextBtn?.addEventListener('click', () => stepFullscreenAsset(1));
+    fsOthersBtn?.addEventListener('click', () => toggleFsOthers());
     fsTabBtns.forEach(btn => btn.addEventListener('click', () => {
       openOrToggleFsCategory(btn.dataset.fsTab || 'crypto');
     }));
     window.addEventListener('estudebitcoin:ticker-catalog-updated', () => {
+      renderFsHero();
       if (fsPopover && !fsPopover.hidden) renderFsPopover();
+    });
+    window.addEventListener('estudebitcoin:ticker-price', e => {
+      const d = e?.detail;
+      if (!d || !d.symbol) return;
+      const sym = String(d.symbol).trim().toUpperCase();
+      const prev = fsLiveQuotes.get(sym) || {};
+      const nextPrice = typeof d.price === 'number' && Number.isFinite(d.price) && d.price > 0 ? d.price : prev.price;
+      const nextPct = typeof d.changePct === 'number' && Number.isFinite(d.changePct) ? d.changePct : prev.changePct;
+      fsLiveQuotes.set(sym, { price: nextPrice, changePct: nextPct });
+      if (sym === currentCatalogSymbol()) renderFsHero();
+      if (fsPopover && !fsPopover.hidden) patchFsChipInPlace(sym);
     });
     document.addEventListener('click', e => {
       if (fsPopover && !fsPopover.hidden && fsPicker && !fsPicker.contains?.(e.target)) {
         closeFsPopover();
       }
+    });
+    renderFsHero();
+
+    const FS_RSI_STORAGE_KEY = 'estudebitcoin:fs-rsi-enabled';
+    const fsRsiToggleBtn = document.getElementById('preev-fs-rsi-toggle');
+    function readFsRsiPreference() {
+      try {
+        const saved = localStorage.getItem(FS_RSI_STORAGE_KEY);
+        if (saved === '1' || saved === 'true') return true;
+        if (saved === '0' || saved === 'false') return false;
+      } catch {}
+      const isMobile = (typeof window.innerWidth === 'number' && window.innerWidth <= 768) || Boolean(mobilePointer?.matches);
+      return !isMobile;
+    }
+    function saveFsRsiPreference(enabled) {
+      try { localStorage.setItem(FS_RSI_STORAGE_KEY, enabled ? '1' : '0'); } catch {}
+    }
+    let fsRsiEnabled = readFsRsiPreference();
+    function syncFsRsiButton() {
+      if (!fsRsiToggleBtn) return;
+      fsRsiToggleBtn.setAttribute('aria-pressed', String(fsRsiEnabled));
+      fsRsiToggleBtn.title = fsRsiEnabled ? 'Desligar painel RSI 14' : 'Ligar painel RSI 14';
+    }
+    function pushCandlesToFsRsi({ forceFinal = false } = {}) {
+      if (!fsRsiPane) return;
+      if (emptyRsiTimer != null) {
+        clearTimeout(emptyRsiTimer);
+        emptyRsiTimer = null;
+      }
+      const viewCandles = visualChart?.getCandles?.() || visualCandles;
+      const isWaitingFetch = !forceFinal && visualCandles.length === 0;
+      fsRsiPane.setCandles(visualCandles, viewCandles, { loading: isWaitingFetch });
+      const range = visualChart?.getLogicalRange?.();
+      if (range) fsRsiPane.setLogicalRange(range);
+      if (isWaitingFetch) {
+        emptyRsiTimer = setTimeout(() => {
+          emptyRsiTimer = null;
+          if (fsRsiPane && visualCandles.length === 0) {
+            fsRsiPane.setCandles([], [], { loading: false });
+          }
+        }, 1200);
+      }
+    }
+    syncFsRsiData = () => {
+      if (fsRsiPane) pushCandlesToFsRsi();
+    };
+    function mountFsRsiPane() {
+      if (!isTargetFullscreen() || !fsRsiEnabled || !window.FullscreenRsiPane) return;
+      if (fsRsiPane) {
+        pushCandlesToFsRsi();
+        fsRsiPane.resize();
+        scheduleAxisWidthSync();
+        return;
+      }
+      fsRsiHost = document.createElement('div');
+      fsRsiHost.id = 'preev-fs-rsi-pane';
+      fsRsiHost.className = 'preev__fs-rsi-pane';
+      canvas.insertAdjacentElement('afterend', fsRsiHost);
+      fullscreenTarget.classList?.add('has-fs-rsi');
+      rsiNaturalAxisWidth = AXIS_W;
+      fsRsiPane = window.FullscreenRsiPane.mount(fsRsiHost, {
+        themeEl: chartWrap,
+        axisWidth: Math.max(AXIS_W, mainNaturalAxisWidth),
+        onRangeChange(action) {
+          if (syncingRsiRange || !visualChart) return;
+          syncingRsiRange = true;
+          try {
+            visualChart.applyRangeAction?.(action);
+            const updatedRange = visualChart.getLogicalRange?.();
+            if (updatedRange && fsRsiPane) fsRsiPane.setLogicalRange(updatedRange);
+          } finally {
+            syncingRsiRange = false;
+          }
+        },
+        onCrosshairChange(relIndex) {
+          if (syncingRsiCrosshair || !visualChart) return;
+          syncingRsiCrosshair = true;
+          try {
+            visualChart.setExternalCrosshair?.(relIndex);
+          } finally {
+            syncingRsiCrosshair = false;
+          }
+        },
+        onAxisWidthChange(naturalW) {
+          if (Number.isFinite(naturalW) && naturalW > 0) {
+            rsiNaturalAxisWidth = naturalW;
+            scheduleAxisWidthSync();
+          }
+        }
+      });
+      pushCandlesToFsRsi();
+      visualChart.resize?.();
+      fsRsiPane?.resize?.();
+      scheduleAxisWidthSync();
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          visualChart.resize?.();
+          fsRsiPane?.resize?.();
+          scheduleAxisWidthSync();
+        });
+      }
+    }
+    function destroyFsRsiPane() {
+      if (axisSyncRaf != null) {
+        window.cancelAnimationFrame?.(axisSyncRaf);
+        axisSyncRaf = null;
+      }
+      if (emptyRsiTimer != null) {
+        clearTimeout(emptyRsiTimer);
+        emptyRsiTimer = null;
+      }
+      if (fsRsiPane) {
+        fsRsiPane.destroy();
+        fsRsiPane = null;
+      }
+      if (fsRsiHost) {
+        fsRsiHost.remove();
+        fsRsiHost = null;
+      }
+      fullscreenTarget.classList?.remove('has-fs-rsi');
+      visualChart?.setExternalCrosshair?.(null);
+      visualChart?.setAxisWidth?.(null);
+      visualChart?.resize?.();
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => visualChart?.resize?.());
+      }
+    }
+    syncFsRsiButton();
+    fsRsiToggleBtn?.addEventListener('click', () => {
+      if (!isTargetFullscreen()) return;
+      fsRsiEnabled = !fsRsiEnabled;
+      saveFsRsiPreference(fsRsiEnabled);
+      syncFsRsiButton();
+      if (fsRsiEnabled) mountFsRsiPane();
+      else destroyFsRsiPane();
     });
 
     fullscreenButton.addEventListener('click', async () => {
@@ -2051,10 +2423,22 @@ document.addEventListener('DOMContentLoaded', () => {
       const active = (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget;
       fullscreenTarget.classList?.toggle('is-chart-fullscreen', active);
       fullscreenButton.textContent = active ? 'Sair da tela cheia' : 'Tela cheia';
-      if (!active) closeFsPopover();
-      visualChart.draw();
+      if (active) {
+        renderFsHero();
+        fsRsiEnabled = readFsRsiPreference();
+        syncFsRsiButton();
+        if (fsRsiEnabled) mountFsRsiPane();
+        else destroyFsRsiPane();
+      } else {
+        closeFsPopover();
+        destroyFsRsiPane();
+      }
+      visualChart.resize?.();
       if (typeof window.requestAnimationFrame === 'function') {
-        window.requestAnimationFrame(() => visualChart.draw());
+        window.requestAnimationFrame(() => {
+          visualChart.resize?.();
+          fsRsiPane?.resize?.();
+        });
       }
     };
     document.addEventListener('fullscreenchange', syncFullscreenUi);
@@ -2088,6 +2472,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (visualChart?.getDrawMode?.()) setDrawMenu(false);
     });
     document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && fsPopover && !fsPopover.hidden) {
+        closeFsPopover();
+        e.preventDefault();
+        fsOthersBtn?.focus?.();
+        return;
+      }
       if (isEditableField(e.target) || isEditableField(document.activeElement)) return;
       if (e.key === 'Escape' && visualChart?.getDrawMode?.()) {
         visualChart.setDrawMode(null);
@@ -2095,8 +2485,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (visualChart.deleteSelectedDrawing()) e.preventDefault();
       }
     });
-    darkSchemeQuery?.addEventListener('change', () => visualChart.draw());
-    mobilePointer?.addEventListener('change', () => visualChart.draw());
+    darkSchemeQuery?.addEventListener('change', () => { visualChart.draw(); fsRsiPane?.draw?.(); });
+    mobilePointer?.addEventListener('change', () => { visualChart.draw(); fsRsiPane?.draw?.(); });
   }
   setInitialDefaults(); // Força Bitcoin para US Dólar no carregamento
   if (visualChart) drawActiveChart();
