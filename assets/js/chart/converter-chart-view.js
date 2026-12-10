@@ -20,13 +20,31 @@
   function summarize(candles) {
     if (!candles.length) return null;
     let low = Infinity, high = -Infinity;
-    for (const candle of candles) {
-      low = Math.min(low, candle.low);
-      high = Math.max(high, candle.high);
+    let minIdx = 0, maxIdx = 0;
+    for (let i = 0; i < candles.length; i++) {
+      const candle = candles[i];
+      if (candle.low < low) {
+        low = candle.low;
+        minIdx = i;
+      }
+      if (candle.high > high) {
+        high = candle.high;
+        maxIdx = i;
+      }
     }
-    const open = candles[0].open;
-    const close = candles.at(-1).close;
-    return { low, high, change: open !== 0 ? (close - open) / open * 100 : null };
+    let direction = 'flat';
+    let pct = 0;
+    if (high !== low) {
+      const isUp = minIdx < maxIdx || (minIdx === maxIdx && candles[maxIdx].close >= candles[maxIdx].open);
+      if (isUp) {
+        direction = 'up';
+        pct = low > 0 ? ((high - low) / low) * 100 : 0;
+      } else {
+        direction = 'down';
+        pct = high > 0 ? ((low - high) / high) * 100 : 0;
+      }
+    }
+    return { low, high, minIdx, maxIdx, direction, pct, topoFundoPct: pct };
   }
 
   class Viewport {
@@ -137,7 +155,7 @@
     let lastMeasuredAxisWidth = 0;
     function publishStats(stats) {
       if (!onWindowStats) return;
-      const key = stats ? [currency, stats.low, stats.high, stats.change].join('|') : '';
+      const key = stats ? [currency, stats.low, stats.high, stats.direction, stats.pct].join('|') : '';
       if (key === lastStatsKey) return;
       lastStatsKey = key;
       onWindowStats(stats, currency);

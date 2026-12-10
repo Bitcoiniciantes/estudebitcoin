@@ -390,12 +390,23 @@
       display:block; flex:0 0 auto; text-align:center; color:var(--chart-ink); opacity:.5;
       font:700 18px/22px system-ui,sans-serif; letter-spacing:.04em;
     }
+    .dark-card .preev__footer {
+      display:flex; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:center;
+      gap:6px 14px; margin-top:auto; width:100%; max-width:100%; box-sizing:border-box;
+    }
     .dark-card .preev__footer-content--visual { display:none; }
     .dark-card:has(.preev__chart-wrap--v2) .preev__footer-content--operational { display:none; }
-    .dark-card:has(.preev__chart-wrap--v2) .preev__footer-content--visual { display:flex; flex-wrap:wrap; gap:4px 12px; }
-    .preev__v2-stats-label { color:#555; font-size:11px; }
-    @media (prefers-color-scheme: dark) { .preev__v2-stats-label { color:#444; } }
-    .dark-card:has(.preev__chart-wrap--v2) .preev__tf-btn { font-size:13.8px; }
+    .dark-card:has(.preev__chart-wrap--v2) .preev__footer-content--visual {
+      display:inline-flex; align-items:baseline; justify-content:center; flex-wrap:wrap;
+      gap:2px 6px; max-width:100%; font-variant-numeric:tabular-nums;
+    }
+    .preev__v2-topofundo { display:inline-flex; align-items:baseline; gap:4px; font-size:12px; white-space:nowrap; }
+    .preev__v2-topofundo-label { color:#4a524d; font-size:12px; font-weight:600; }
+    .dark-card .preev__stat-item.preev__v2-topofundo-pct { font-size:1.3em; font-weight:700; line-height:1; }
+    .dark-card .preev__stat-item.preev__v2-topofundo-pct.up { color:#047857 !important; }
+    .preev__v2-sep { color:#6b7280; font-size:12px; font-weight:700; user-select:none; }
+    .preev__v2-extreme { white-space:nowrap; }
+    .dark-card:has(.preev__chart-wrap--v2) .preev__tf-btn { font-size:13.2px; }
     .preev__chart-wrap--v2 .preev__v2-stage {
       flex:1 1 0; min-height:0; display:flex; flex-direction:column; position:relative;
     }
@@ -541,22 +552,55 @@
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero {
       display:flex; flex-direction:column; justify-content:center; gap:4px;
       min-width:306px; max-width:396px; flex:0 0 auto; box-sizing:border-box;
-      padding:8px 13px 9px; border-radius:12px;
-      border:1.5px solid #10b981;
+      padding:8px 13px 9px; margin:0; border-radius:12px; text-align:left; font:inherit;
+      border:1.5px solid #10b981; cursor:pointer; appearance:none; -webkit-appearance:none;
       background:rgba(13,20,34,.96); color:var(--chart-ink);
       box-shadow:0 0 0 1px rgba(16,185,129,.2), 0 0 18px rgba(16,185,129,.22), 0 6px 16px rgba(0,0,0,.35);
       transition:border-color .18s ease, box-shadow .18s ease, background .18s ease;
     }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero:hover {
+      border-color:#34d399;
+      background:rgba(16,28,46,.98);
+      box-shadow:0 0 0 1px rgba(52,211,153,.32), 0 0 22px rgba(16,185,129,.3), 0 6px 16px rgba(0,0,0,.38);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero[aria-expanded="true"] {
+      border-color:#34d399;
+      background:rgba(16,185,129,.12);
+      box-shadow:0 0 0 1px rgba(52,211,153,.35), 0 0 22px rgba(16,185,129,.32), 0 6px 16px rgba(0,0,0,.4);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero:focus-visible {
+      outline:2px solid var(--accent); outline-offset:2px;
+    }
     #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero {
       background:rgba(255,255,255,.98); border-color:#059669;
       box-shadow:0 0 0 1px rgba(5,150,105,.18), 0 0 16px rgba(16,185,129,.18), 0 6px 16px rgba(15,23,42,.1);
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero:hover {
+      background:#ffffff; border-color:#047857;
+      box-shadow:0 0 0 1px rgba(5,150,105,.28), 0 0 18px rgba(16,185,129,.24), 0 6px 16px rgba(15,23,42,.12);
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero[aria-expanded="true"] {
+      background:rgba(16,185,129,.08); border-color:#047857;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero.is-switching .preev__fs-hero-top,
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero.is-switching .preev__fs-hero-bottom {
       animation:preevFsHeroSwap .18s ease-out;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero-top {
-      display:flex; align-items:center; gap:8px; min-width:0;
+      display:flex; align-items:center; gap:8px; width:100%; min-width:0;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero-caret {
+      margin-left:auto; padding-left:6px; font-size:12px; line-height:1; color:var(--muted);
+      flex:0 0 auto; user-select:none; transition:color .16s ease;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero:hover .preev__fs-hero-caret {
+      color:var(--chart-ink);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero[aria-expanded="true"] .preev__fs-hero-caret {
+      color:#10b981;
+    }
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero[aria-expanded="true"] .preev__fs-hero-caret {
+      color:#059669;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-icon {
       display:inline-flex; align-items:center; justify-content:center;
@@ -583,7 +627,7 @@
       color:var(--chart-ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; user-select:none;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero-bottom {
-      display:flex; align-items:baseline; justify-content:space-between; gap:12px; min-width:0;
+      display:flex; align-items:baseline; justify-content:space-between; gap:12px; width:100%; min-width:0;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero-price {
       font:800 22px/1.12 ui-monospace,SFMono-Regular,Consolas,monospace;
@@ -610,23 +654,19 @@
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs {
       display:inline-flex; align-items:center; gap:6px;
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button,
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others {
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button {
       border:1px solid var(--grid); border-radius:999px; height:32px; padding:0 11px; cursor:pointer;
       background:rgba(20,30,47,.94); color:var(--muted); font:700 12.5px/1 system-ui,sans-serif; letter-spacing:.03em;
       display:inline-flex; align-items:center; justify-content:center; gap:5px; white-space:nowrap;
       transition:border-color .16s ease, color .16s ease, background .16s ease, box-shadow .16s ease;
     }
-    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button,
-    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others {
+    #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button {
       background:rgba(255,255,255,.96);
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button:hover,
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others:hover {
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button:hover {
       border-color:var(--accent); color:var(--chart-ink);
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button:focus-visible,
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others:focus-visible,
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip:focus-visible {
       outline:2px solid var(--accent); outline-offset:2px;
     }
@@ -637,18 +677,6 @@
     #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button.active {
       background:rgba(16,185,129,.14); border-color:#059669; color:#065f46;
       box-shadow:0 0 10px rgba(16,185,129,.16);
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others {
-      color:var(--chart-ink); letter-spacing:.01em;
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others[aria-expanded="true"] {
-      border-color:#10b981; background:rgba(16,185,129,.14); color:var(--chart-ink);
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others-caret {
-      display:inline-block; font-size:11px; line-height:1; transition:transform .16s ease;
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others[aria-expanded="true"] .preev__fs-others-caret {
-      transform:rotate(180deg);
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-popover {
       position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%);
@@ -740,8 +768,7 @@
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs {
         flex-wrap:wrap; gap:6px;
       }
-      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button,
-      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-others {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-tabs button {
         height:30px; padding:0 11px; font-size:12px;
       }
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-popover {
@@ -782,8 +809,9 @@
       background:#7c3aed !important; border-color:#7c3aed !important; color:#ffffff !important;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__footer {
-      flex:0 0 auto; margin-top:4px !important; padding-top:6px;
-      border-top:1px solid var(--grid); gap:4px !important;
+      flex:0 0 auto; flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:center;
+      margin-top:4px !important; padding-top:6px;
+      border-top:1px solid var(--grid); gap:6px 16px !important;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__tf-btn {
       color:var(--muted); font-size:12px; padding:3px 9px;
@@ -797,9 +825,16 @@
     #conversor .preev__container[data-chart-theme="light"]:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__tf-btn.active {
       background:#172338; color:#ffffff;
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__v2-stats-label,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__v2-topofundo-label,
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__v2-sep,
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__stat-item:not(.up):not(.down) {
       color:var(--muted);
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__stat-item.up {
+      color:var(--up) !important;
+    }
+    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__stat-item.down {
+      color:var(--down) !important;
     }
     .dark-card .preev__chart-wrap--v2:not([data-chart-theme="light"]) .preev__chart-type {
       background:rgba(20,30,47,.95); border-color:var(--grid); box-shadow:none;
@@ -892,7 +927,34 @@
       #conversor .preev__inputs-row,
       #conversor .preev__restore-btc,
       #conversor .preev__chart-wrap,
-      #conversor .preev__footer { order: 2; }
+      #conversor .preev__footer {
+        order: 2;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+      }
+      #conversor .preev__tf-group {
+        justify-content: center;
+        flex-wrap: wrap;
+        max-width: 100%;
+      }
+      #conversor .preev__footer-content--visual {
+        justify-content: center;
+        text-align: center;
+        gap: 2px 5px;
+      }
+      #conversor .preev__v2-topofundo,
+      #conversor .preev__v2-topofundo-label,
+      #conversor .preev__v2-sep,
+      #conversor .preev__footer-content--visual .preev__stat-item:not(.preev__v2-topofundo-pct) {
+        font-size: 11.5px;
+      }
+      #conversor .preev__footer-content--visual .preev__v2-topofundo-pct {
+        font-size: 1.3em;
+        font-weight: 700;
+        line-height: 1;
+      }
 
       #conversor .preev__vertical-divider { display: none; }
       #conversor .preev__inputs-row {
@@ -2393,16 +2455,17 @@
             <div class="preev__fs-bar" role="group" aria-label="Trocar ativo em tela cheia">
               <div class="preev__fs-hero-wrap">
                 <button id="preev-fs-prev" class="preev__fs-nav" type="button" aria-label="Ativo anterior" title="Ativo anterior">&#8249;</button>
-                <div id="preev-fs-hero" class="preev__fs-hero">
-                  <div class="preev__fs-hero-top">
+                <button id="preev-fs-hero" class="preev__fs-hero" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="preev-fs-popover" title="Abrir lista de ativos">
+                  <span class="preev__fs-hero-top">
                     <span id="preev-fs-icon" class="preev__fs-icon preev__fs-icon--btc" aria-hidden="true">&#8383;</span>
                     <span id="preev-fs-ticker" class="preev__fs-current">BTC</span>
-                  </div>
-                  <div class="preev__fs-hero-bottom">
+                    <span id="preev-fs-caret" class="preev__fs-hero-caret" aria-hidden="true">&#9662;</span>
+                  </span>
+                  <span class="preev__fs-hero-bottom">
                     <span id="preev-fs-price" class="preev__fs-hero-price">—</span>
                     <span id="preev-fs-change" class="preev__fs-hero-change">—</span>
-                  </div>
-                </div>
+                  </span>
+                </button>
                 <button id="preev-fs-next" class="preev__fs-nav" type="button" aria-label="Próximo ativo" title="Próximo ativo">&#8250;</button>
               </div>
               <div class="preev__fs-controls">
@@ -2411,7 +2474,6 @@
                   <button type="button" role="tab" data-fs-tab="stocks" aria-selected="false" aria-expanded="false">STOCKS</button>
                   <button type="button" role="tab" data-fs-tab="b3" aria-selected="false" aria-expanded="false">B3-R$</button>
                 </div>
-                <button id="preev-fs-others" class="preev__fs-others" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="preev-fs-popover">Outros ativos <span class="preev__fs-others-caret" aria-hidden="true">&#9662;</span></button>
               </div>
             </div>
             <div id="preev-fs-popover" class="preev__fs-popover" hidden role="dialog" aria-label="Selecionar ativo">
@@ -2519,7 +2581,7 @@
             </div>
           </div>
         </div>
-        <div class="preev__footer" style="flex-direction:column;align-items:center;gap:4px;margin-top:auto;">
+        <div class="preev__footer">
           <div class="preev__tf-group">
             <button class="preev__tf-btn" data-tf="15M">15M</button>
             <button class="preev__tf-btn" data-tf="1H">1H</button>
@@ -2533,11 +2595,14 @@
             <span id="preev-high" class="preev__stat-item">↑ —</span>
             <span id="preev-low" class="preev__stat-item">↓ —</span>
           </div>
-          <div class="preev__footer-content preev__footer-content--visual" role="group" aria-label="Estatísticas da janela visível">
-            <span class="preev__v2-stats-label">Janela visível</span>
-            <span id="preev-v2-change" class="preev__stat-item change-indicator" aria-label="Variação">—</span>
-            <span id="preev-v2-high" class="preev__stat-item" aria-label="Máxima">↑ —</span>
-            <span id="preev-v2-low" class="preev__stat-item" aria-label="Mínima">↓ —</span>
+          <div class="preev__footer-content preev__footer-content--visual" role="group" aria-label="Amplitude Topo-Fundo">
+            <span class="preev__v2-topofundo">
+              <span id="preev-v2-label" class="preev__v2-topofundo-label">Topo-Fundo:</span>
+              <span id="preev-v2-change" class="preev__stat-item preev__v2-topofundo-pct" aria-label="Variação de extremos da janela">—</span>
+            </span>
+            <span class="preev__v2-sep" aria-hidden="true">·</span>
+            <span id="preev-v2-high" class="preev__stat-item preev__v2-extreme" aria-label="Máxima">↑ —</span>
+            <span id="preev-v2-low" class="preev__stat-item preev__v2-extreme" aria-label="Mínima">↓ —</span>
           </div>
         </div>
       </div>
@@ -3159,10 +3224,10 @@
 <script src="assets/js/risk-engine/risk-portfolio-panel.js?v=4"></script>
 <script src="assets/js/services/alertEngine.js"></script>
 <script src="assets/js/chart/dynamicSR.js?v=2"></script>
-<script defer src="assets/js/chart/converter-chart-view.js?v=23"></script>
+<script defer src="assets/js/chart/converter-chart-view.js?v=25"></script>
 <script defer src="assets/js/chart/fullscreen-rsi-pane.js?v=1"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>
-<script defer src="assets/js/conversor.js?v=37"></script>
+<script defer src="assets/js/conversor.js?v=39"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=33"></script>
 

@@ -1803,9 +1803,23 @@ document.addEventListener('DOMContentLoaded', () => {
     chartWrap.classList.add('preev__chart-wrap--v2');
     chartWrap.querySelector('.preev__v2-tools').hidden = false;
     canvas.tabIndex = 0;
+    const v2Label = document.getElementById('preev-v2-label');
     const v2High = document.getElementById('preev-v2-high');
     const v2Low = document.getElementById('preev-v2-low');
     const v2Change = document.getElementById('preev-v2-change');
+    const topoFundoFormatter = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const formatWindowExtremePct = (pct, direction) => {
+      if (typeof pct !== 'number' || !Number.isFinite(pct)) return { text: '—', cls: '' };
+      const rounded = Math.round(pct * 100) / 100;
+      const safe = rounded === 0 ? 0 : rounded;
+      if (safe === 0 || direction === 'flat') {
+        return { text: `${topoFundoFormatter.format(0)}%`, cls: '' };
+      }
+      if (safe > 0) {
+        return { text: `+${topoFundoFormatter.format(safe)}%`, cls: ' up' };
+      }
+      return { text: `${topoFundoFormatter.format(safe)}%`, cls: ' down' };
+    };
     // Ajuste visual exclusivo dos rótulos S/R no V2.
     const mobilePointer = window.matchMedia?.('(hover: none) and (pointer: coarse)');
     const darkSchemeQuery = window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -1941,13 +1955,33 @@ document.addEventListener('DOMContentLoaded', () => {
         syncMfsHeaderDisplay?.();
       },
       onWindowStats(stats, currency) {
-        const change = stats?.change;
-        const direction = change == null ? '' : change < 0 ? 'down' : 'up';
-        const priceLabel = price => `${window.ConverterChartView.formatPrice(price, currency)} ${currency}`;
-        v2High.textContent = '↑ ' + (stats ? priceLabel(stats.high) : '—');
-        v2Low.textContent = '↓ ' + (stats ? priceLabel(stats.low) : '—');
-        v2Change.textContent = change == null ? '—' : `${change < 0 ? '▼' : '▲'} ${Math.abs(change).toFixed(2)}%`;
-        v2Change.className = `preev__stat-item change-indicator ${direction}`;
+        const hasStats = Boolean(stats && Number.isFinite(stats.high) && Number.isFinite(stats.low));
+        const direction = hasStats
+          ? (stats.direction === 'up' || stats.direction === 'down' || stats.direction === 'flat'
+              ? stats.direction
+              : (stats.high === stats.low ? 'flat' : 'down'))
+          : 'flat';
+        const pct = hasStats
+          ? (typeof stats.pct === 'number' && Number.isFinite(stats.pct)
+              ? stats.pct
+              : (typeof stats.topoFundoPct === 'number' && Number.isFinite(stats.topoFundoPct)
+                  ? stats.topoFundoPct
+                  : (direction === 'up'
+                      ? (stats.low > 0 ? ((stats.high - stats.low) / stats.low) * 100 : 0)
+                      : direction === 'down'
+                        ? (stats.high > 0 ? ((stats.low - stats.high) / stats.high) * 100 : 0)
+                        : 0)))
+          : null;
+        const formattedPct = formatWindowExtremePct(pct, direction);
+        const labelText = hasStats && direction === 'up' ? 'Fundo-Topo:' : 'Topo-Fundo:';
+        const priceLabel = price => window.ConverterChartView.formatPrice(price, currency);
+        if (v2Label) v2Label.textContent = labelText;
+        if (v2High) v2High.textContent = '↑ ' + (hasStats ? priceLabel(stats.high) : '—');
+        if (v2Low) v2Low.textContent = '↓ ' + (hasStats ? priceLabel(stats.low) : '—');
+        if (v2Change) {
+          v2Change.textContent = formattedPct.text;
+          v2Change.className = 'preev__stat-item preev__v2-topofundo-pct' + formattedPct.cls;
+        }
       },
       overlay({ width, bottom, plot, low, high, y, addAxisBadge }) {
         chartState = { w: width, h: bottom, plot, mode: chartMode, min: low, range: high - low, priceY: y, addAxisBadge };
@@ -2002,6 +2036,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const fsHero = document.getElementById('preev-fs-hero');
     const fsIconEl = document.getElementById('preev-fs-icon');
     const fsTickerEl = document.getElementById('preev-fs-ticker');
+    const fsCaretEl = document.getElementById('preev-fs-caret');
     const fsPriceEl = document.getElementById('preev-fs-price');
     const fsChangeEl = document.getElementById('preev-fs-change');
     const mfsChange24hEl = document.getElementById('preev-mfs-change24h');
@@ -2009,7 +2044,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const fsNextBtn = document.getElementById('preev-fs-next');
     const mfsPrevBtn = document.getElementById('preev-mfs-prev');
     const mfsNextBtn = document.getElementById('preev-mfs-next');
-    const fsOthersBtn = document.getElementById('preev-fs-others');
     const fsPopover = document.getElementById('preev-fs-popover');
     const fsGrid = document.getElementById('preev-fs-grid');
     const fsTabBtns = fsPicker ? fsPicker.querySelectorAll?.('[data-fs-tab]') || [] : [];
@@ -2129,8 +2163,11 @@ document.addEventListener('DOMContentLoaded', () => {
         btn.setAttribute('aria-selected', String(active));
         btn.setAttribute('aria-expanded', String(isOpen && active));
       });
-      if (fsOthersBtn) {
-        fsOthersBtn.setAttribute('aria-expanded', String(isOpen));
+      if (fsHero) {
+        fsHero.setAttribute('aria-expanded', String(isOpen));
+      }
+      if (fsCaretEl) {
+        fsCaretEl.textContent = isOpen ? '\u25B4' : '\u25BE';
       }
     }
     function renderFsHero() {
@@ -2288,7 +2325,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       openFsPopoverForTab(targetTab);
     }
-    function toggleFsOthers() {
+    function toggleFsGrid() {
       if (!fsPopover) return;
       if (!fsPopover.hidden) {
         closeFsPopover();
@@ -2328,7 +2365,7 @@ document.addEventListener('DOMContentLoaded', () => {
       e.stopPropagation();
       stepFullscreenAsset(1);
     });
-    fsOthersBtn?.addEventListener('click', () => toggleFsOthers());
+    fsHero?.addEventListener('click', () => toggleFsGrid());
     fsTabBtns.forEach(btn => btn.addEventListener('click', () => {
       openOrToggleFsCategory(btn.dataset.fsTab || 'crypto');
     }));
@@ -2347,11 +2384,13 @@ document.addEventListener('DOMContentLoaded', () => {
       if (sym === currentCatalogSymbol()) renderFsHero();
       if (fsPopover && !fsPopover.hidden) patchFsChipInPlace(sym);
     });
-    document.addEventListener('click', e => {
+    const closeFsPopoverOnOutside = e => {
       if (fsPopover && !fsPopover.hidden && fsPicker && !fsPicker.contains?.(e.target)) {
         closeFsPopover();
       }
-    });
+    };
+    document.addEventListener('pointerdown', closeFsPopoverOnOutside);
+    document.addEventListener('click', closeFsPopoverOnOutside);
     renderFsHero();
 
     const FS_RSI_STORAGE_KEY = 'estudebitcoin:fs-rsi-enabled';
@@ -2896,7 +2935,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (e.key === 'Escape' && fsPopover && !fsPopover.hidden) {
         closeFsPopover();
         e.preventDefault();
-        fsOthersBtn?.focus?.();
+        fsHero?.focus?.();
         return;
       }
       if (isEditableField(e.target) || isEditableField(document.activeElement)) return;

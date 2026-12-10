@@ -103,6 +103,14 @@ test('HTML e CSS atendem todos os requisitos estruturais e visuais da auditoria'
   assert.doesNotMatch(html, /preev-mfs-delete/);
   assert.doesNotMatch(conversorSrc, /preev-mfs-delete/);
 
+  // Pílula "Outros ativos" e "Janela visível" removidas completamente; percentual com +30% (1.3em)
+  assert.doesNotMatch(html, /preev-fs-others|Outros ativos/i);
+  assert.doesNotMatch(conversorSrc, /preev-fs-others|fsOthersBtn/);
+  assert.doesNotMatch(html, /Janela visível/i);
+  assert.match(html, /<button id="preev-fs-hero"[^>]*aria-expanded="false"/);
+  assert.match(html, /id="preev-v2-label"[^>]*>Topo-Fundo:</);
+  assert.match(html, /\.preev__v2-topofundo-pct\s*\{[^}]*font-size:\s*1\.3em/);
+
   // Lupa mantida como ícone (sem texto "Buscar")
   const searchBtnMatch = html.match(/<button id="preev-mfs-search"[\s\S]*?<\/button>/);
   assert.ok(searchBtnMatch, 'botão de busca presente');
@@ -279,9 +287,10 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   srToggle.setAttribute('aria-pressed', 'false');
   const fsRsiToggle = make('button', 'preev-fs-rsi-toggle');
   make('div', 'preev-fs-picker');
-  make('div', 'preev-fs-hero');
+  make('button', 'preev-fs-hero');
   make('span', 'preev-fs-icon');
   make('span', 'preev-fs-ticker');
+  make('span', 'preev-fs-caret');
   make('span', 'preev-fs-price');
   make('span', 'preev-fs-change');
   const mfsChange24h = make('span', 'preev-mfs-change24h');
@@ -289,7 +298,6 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   make('button', 'preev-fs-next');
   const mfsPrev = make('button', 'preev-mfs-prev');
   const mfsNext = make('button', 'preev-mfs-next');
-  make('button', 'preev-fs-others');
   const fsPopover = make('div', 'preev-fs-popover'); fsPopover.hidden = true;
   make('div', 'preev-fs-grid');
 

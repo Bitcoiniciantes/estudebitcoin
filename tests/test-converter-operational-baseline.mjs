@@ -514,7 +514,7 @@ test('duplo clique fixa o OHLC, outro clique desativa, setas percorrem candles, 
   assert.equal(readout(), latest);
   const stats = h.get('preev-v2-change').textContent;
   const count = h.get('[data-status]').textContent;
-  h.emit(canvas, 'wheel', { clientX: 200, clientY: 100, deltaX: -90, deltaY: 0, preventDefault() {} });
+  h.emit(canvas, 'wheel', { clientX: 200, clientY: 100, deltaX: -480, deltaY: 0, preventDefault() {} });
   assert.notEqual(h.get('preev-v2-change').textContent, stats);
   assert.equal(h.get('[data-status]').textContent, count, 'gesto horizontal não faz zoom');
 });
@@ -767,26 +767,40 @@ test('F2 descarta expansão atrasada em A → B → A e mantém fallback operaci
   assert.equal(h.context.readVisual()[0].open, 7000);
 });
 
-test('rodapé V2 mede a janela desenhada e atualiza com zoom, arraste e candle ao vivo', async () => {
+test('rodapé V2 mede Fundo-Topo/Topo-Fundo cronológico da janela desenhada e atualiza com zoom, arraste, candle ao vivo, série plana e desempate', async () => {
   const h = setup({ chart: 'v2', intercept: url => url.searchParams.get('limit') === '300'
     ? { ok: true, json: async () => extendedFixture(url.searchParams.get('interval')) } : undefined });
   await settle();
   const canvas = h.get('preev-canvas');
   const key = key => h.emit(canvas, 'keydown', { key, preventDefault() {} });
-  const stats = () => ['high', 'low', 'change'].map(name => h.get('preev-v2-' + name).textContent);
+  const stats = () => ['label', 'high', 'low', 'change'].map(name => h.get('preev-v2-' + name).textContent);
+  const f = n => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const verify = (start, count) => {
     const visible = h.context.readVisual().slice(start, start + count);
-    const first = visible[0].open;
-    const change = (visible.at(-1).close - first) / first * 100;
-    const f = n => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    let maxHigh = -Infinity, minLow = Infinity, maxIdx = 0, minIdx = 0;
+    visible.forEach((c, i) => {
+      if (c.low < minLow) { minLow = c.low; minIdx = i; }
+      if (c.high > maxHigh) { maxHigh = c.high; maxIdx = i; }
+    });
+    const isUp = maxHigh !== minLow && (minIdx < maxIdx || (minIdx === maxIdx && visible[maxIdx].close >= visible[maxIdx].open));
+    const pct = maxHigh === minLow
+      ? 0
+      : isUp
+        ? (minLow > 0 ? ((maxHigh - minLow) / minLow) * 100 : 0)
+        : (maxHigh > 0 ? ((minLow - maxHigh) / maxHigh) * 100 : 0);
+    const rounded = Math.round(pct * 100) / 100;
+    const pctStr = rounded === 0 ? '0,00%' : `${rounded > 0 ? '+' : ''}${f(rounded)}%`;
     assert.deepEqual(stats(), [
-      '↑ ' + f(Math.max(...visible.map(c => c.high))) + ' USDT',
-      '↓ ' + f(Math.min(...visible.map(c => c.low))) + ' USDT',
-      (change < 0 ? '▼ ' : '▲ ') + Math.abs(change).toFixed(2) + '%'
+      isUp ? 'Fundo-Topo:' : 'Topo-Fundo:',
+      '↑ ' + f(maxHigh),
+      '↓ ' + f(minLow),
+      pctStr
     ]);
   };
   const operationalBefore = operational(h);
-  assert.deepEqual(stats(), ['↑ 1.244,00 USDT', '↓ 97,00 USDT', '▼ 86.80%']);
+  // Na janela inicial, topo (1244, idx 19) ocorre antes do fundo (97, idx 20) -> Topo-Fundo negativo
+  assert.deepEqual(stats(), ['Topo-Fundo:', '↑ 1.244,00', '↓ 97,00', '-92,20%']);
+  assert.match(h.get('preev-v2-change').className, /\bdown\b/);
   key('+');
   verify(228, 64);
   const drag = (type, x) => h.emit(canvas, type, { pointerId: 1, clientX: x, clientY: 100, button: 0 });
@@ -800,9 +814,90 @@ test('rodapé V2 mede a janela desenhada e atualiza com zoom, arraste e candle a
   assert.deepEqual(stats(), before, 'candle atualizado fora da janela não altera os números');
   key('Home');
   verify(236, 64);
+  // Candle ao vivo rompe para 2000 no último candle -> fundo (97) agora ocorre ANTES do topo (2000) -> Fundo-Topo positivo!
   socket.sendCandle('BTCUSDT', [time, 159, 2000, 155, 190]);
   verify(236, 64);
-  assert.equal(stats()[0], '↑ 2.000,00 USDT');
+  assert.equal(stats()[0], 'Fundo-Topo:');
+  assert.equal(stats()[1], '↑ 2.000,00');
+  assert.equal(stats()[3], '+1.961,86%');
+  assert.match(h.get('preev-v2-change').className, /\bup\b/);
+
+  // 1. Alta (minIdx < maxIdx): 62535.24 -> 87395.67 = +39,75% (Fundo-Topo:)
+  const upCandles = [
+    [start, 65000, 68000, 62535.24, 67000],
+    [start + 86400000, 67000, 87395.67, 66500, 85000]
+  ];
+  const upHost = setup({
+    chart: 'v2',
+    intercept: url => url.pathname.endsWith('/klines')
+      ? { ok: true, json: async () => upCandles }
+      : undefined
+  });
+  await settle();
+  assert.deepEqual(
+    ['label', 'high', 'low', 'change'].map(name => upHost.get('preev-v2-' + name).textContent),
+    ['Fundo-Topo:', '↑ 87.395,67', '↓ 62.535,24', '+39,75%']
+  );
+  assert.match(upHost.get('preev-v2-change').className, /\bup\b/);
+
+  // 2. Queda (maxIdx < minIdx): 446.50 -> 404.10 = -9,50% (Topo-Fundo:)
+  const downCandles = [
+    [start, 420, 446.50, 410, 430],
+    [start + 86400000, 430, 440, 404.10, 415]
+  ];
+  const downHost = setup({
+    chart: 'v2',
+    intercept: url => url.pathname.endsWith('/klines')
+      ? { ok: true, json: async () => downCandles }
+      : undefined
+  });
+  await settle();
+  assert.deepEqual(
+    ['label', 'high', 'low', 'change'].map(name => downHost.get('preev-v2-' + name).textContent),
+    ['Topo-Fundo:', '↑ 446,50', '↓ 404,10', '-9,50%']
+  );
+  assert.match(downHost.get('preev-v2-change').className, /\bdown\b/);
+
+  // 3. Série plana (maxHigh === minLow): 0,00% neutro (Topo-Fundo:)
+  const flatHost = setup({
+    chart: 'v2',
+    intercept: url => url.pathname.endsWith('/klines')
+      ? { ok: true, json: async () => [[start, 100, 100, 100, 100], [start + 86400000, 100, 100, 100, 100]] }
+      : undefined
+  });
+  await settle();
+  assert.deepEqual(
+    ['label', 'high', 'low', 'change'].map(name => flatHost.get('preev-v2-' + name).textContent),
+    ['Topo-Fundo:', '↑ 100,00', '↓ 100,00', '0,00%']
+  );
+  assert.doesNotMatch(flatHost.get('preev-v2-change').className || '', /\b(up|down)\b/);
+
+  // 4. Desempate (minIdx === maxIdx, 1 único candle): close >= open -> up; close < open -> down
+  const tieUpHost = setup({
+    chart: 'v2',
+    intercept: url => url.pathname.endsWith('/klines')
+      ? { ok: true, json: async () => [[start, 100, 120, 100, 115]] }
+      : undefined
+  });
+  await settle();
+  assert.deepEqual(
+    ['label', 'high', 'low', 'change'].map(name => tieUpHost.get('preev-v2-' + name).textContent),
+    ['Fundo-Topo:', '↑ 120,00', '↓ 100,00', '+20,00%']
+  );
+  assert.match(tieUpHost.get('preev-v2-change').className, /\bup\b/);
+
+  const tieDownHost = setup({
+    chart: 'v2',
+    intercept: url => url.pathname.endsWith('/klines')
+      ? { ok: true, json: async () => [[start, 115, 120, 100, 105]] }
+      : undefined
+  });
+  await settle();
+  assert.deepEqual(
+    ['label', 'high', 'low', 'change'].map(name => tieDownHost.get('preev-v2-' + name).textContent),
+    ['Topo-Fundo:', '↑ 120,00', '↓ 100,00', '-16,67%']
+  );
+  assert.match(tieDownHost.get('preev-v2-change').className, /\bdown\b/);
 });
 
 test('ticker interno do V2 acompanha BTC, NVDA e PETR4', async () => {
@@ -861,20 +956,37 @@ test('pílula do ativo usa ticker curto (META) mantendo título completo e valor
   assert.equal(appendedOption?.textContent, 'IBOV');
 });
 
-test('tela cheia usa .preev__container, categorias diretas no topo, cotação+% e rótulo amigável (OURO)', async () => {
+test('tela cheia usa .preev__container, card do ativo abre grade sem "Outros ativos", categorias diretas, cotação+% e OURO', async () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const convSrc = source('conversor.js');
   assert.match(html, /\.preev__fs-picker\s*\{\s*display:\s*none;\s*\}/, 'seletor oculto fora da tela cheia');
   assert.match(html, /#conversor \.preev__container:is\(:fullscreen,[^)]+\) \.preev__fs-picker/, 'seletor visível só em tela cheia');
   assert.match(html, /grid-template-columns:repeat\(6,\s*minmax\(0,\s*1fr\)\)/, 'popover em 6 colunas sem scroll');
+  assert.doesNotMatch(html, /preev-fs-others|Outros ativos/i, 'pílula Outros ativos removida do HTML');
+  assert.doesNotMatch(convSrc, /preev-fs-others|fsOthersBtn/, 'pílula Outros ativos removida do JS');
+  assert.match(html, /<button id="preev-fs-hero" class="preev__fs-hero" type="button"[^>]*aria-expanded="false"/, 'card do ativo é botão com aria-expanded');
+  assert.doesNotMatch(html, /Janela visível/i, 'texto Janela visível removido do HTML');
+  assert.match(html, /Topo-Fundo:/, 'rótulo Topo-Fundo presente no rodapé');
 
   const h = setup({ chart: 'v2' });
   await settle();
+  const fsPicker = h.get('preev-fs-picker');
+  const fsHero = h.get('preev-fs-hero');
+  const fsCaret = h.get('preev-fs-caret');
   const fsPopover = h.get('preev-fs-popover');
   const fsGrid = h.get('preev-fs-grid');
   const fsTicker = h.get('preev-fs-ticker');
   const fsPrev = h.get('preev-fs-prev');
   const fsNext = h.get('preev-fs-next');
+  const heroAttrs = new Map();
+  fsHero.setAttribute = (k, v) => heroAttrs.set(k, String(v));
+  fsHero.getAttribute = k => heroAttrs.get(k) ?? null;
+  let heroFocused = 0;
+  fsHero.focus = () => { heroFocused++; };
+  fsPicker.contains = target => target === fsPicker || target === fsHero || target === fsPopover;
   fsPopover.hidden = true;
+  h.get('preev-mfs-popover').hidden = true;
+  h.get('preev-mfs-menu').hidden = true;
   const chips = [];
   const makeNode = orig => () => {
     const el = orig();
@@ -920,20 +1032,51 @@ test('tela cheia usa .preev__container, categorias diretas no topo, cotação+% 
   };
 
   assert.equal(fsTicker.textContent, 'BTC');
-  // Navegação > vai para ETH e < volta para BTC
+  // Navegação > vai para ETH e < volta para BTC SEM abrir a grade
   h.emit(fsNext, 'click');
   await settle();
   assert.deepEqual(loaded.at(-1), { symbol: 'ETH', kind: 'crypto', label: 'Ethereum' });
   assert.equal(fsTicker.textContent, 'ETH');
+  assert.equal(fsPopover.hidden, true, 'seta > não abre a grade');
   h.emit(fsPrev, 'click');
   await settle();
   assert.equal(fsTicker.textContent, 'BTC');
+  assert.equal(fsPopover.hidden, true, 'seta < não abre a grade');
+
+  // Clicar no card do ativo abre/fecha a grade da aba ativa e alterna chevron + aria-expanded
+  h.emit(fsHero, 'click');
+  await settle();
+  assert.equal(fsPopover.hidden, false, 'clicar no card do ativo abre a grade');
+  assert.equal(fsHero.getAttribute('aria-expanded'), 'true');
+  assert.equal(fsCaret.textContent, '▴');
+  assert.equal(chips.length, 2, 'exibe ativos da aba CRIPTO');
+  h.emit(fsHero, 'click');
+  assert.equal(fsPopover.hidden, true, 'clicar novamente no card fecha a grade');
+  assert.equal(fsHero.getAttribute('aria-expanded'), 'false');
+  assert.equal(fsCaret.textContent, '▾');
+
+  // Esc fecha a grade e devolve foco ao card do ativo
+  h.emit(fsHero, 'click');
+  assert.equal(fsPopover.hidden, false);
+  h.emit(h.context.document, 'keydown', { key: 'Escape', preventDefault() {} });
+  assert.equal(fsPopover.hidden, true, 'Esc fecha a grade');
+  assert.equal(fsHero.getAttribute('aria-expanded'), 'false');
+  assert.equal(fsCaret.textContent, '▾');
+  assert.equal(heroFocused, 1, 'Esc devolve foco ao card do ativo');
+
+  // Clique fora fecha a grade
+  h.emit(fsHero, 'click');
+  assert.equal(fsPopover.hidden, false);
+  h.emit(h.context.document, 'click', { target: h.get('preev-canvas') });
+  assert.equal(fsPopover.hidden, true, 'clique fora fecha a grade');
 
   // Clicar diretamente em STOCKS abre popover, dispara ensureTickerCategory e atualiza preço + %
   h.fsTab('stocks');
   assert.equal(fsPopover.hidden, false);
+  assert.equal(fsHero.getAttribute('aria-expanded'), 'true');
+  assert.equal(fsCaret.textContent, '▴');
   await settle();
-  assert.deepEqual(ensured, ['stocks']);
+  assert.ok(ensured.includes('stocks'));
   assert.equal(chips.length, 1);
   assert.equal(chips[0].dataset.fsSymbol, 'GC=F');
   const chipSummary = chip => [
@@ -947,6 +1090,8 @@ test('tela cheia usa .preev__container, categorias diretas no topo, cotação+% 
   h.emit(chips[0], 'click', { stopPropagation() {} });
   await settle();
   assert.equal(fsPopover.hidden, true);
+  assert.equal(fsHero.getAttribute('aria-expanded'), 'false');
+  assert.equal(fsCaret.textContent, '▾');
   assert.equal(fsTicker.textContent, 'OURO');
 
   // Clicar em B3-R$ abre com R$ e clicar novamente em B3-R$ fecha
