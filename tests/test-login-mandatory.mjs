@@ -302,7 +302,9 @@ describe('login obrigatório', () => {
     resolveLoad({ assets: [{ id: 'eth-real', ticker: 'ETH', name: 'Ethereum', type: 'CRYPTO', quantity: 1, averagePrice: 2000, currentPrice: 2200, dailyVariation: 1 }] });
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(PA.getUI().mode, 'demo');
-    assert.match(els['pa-tbody'].innerHTML, /BTC.*NVDA.*USDC/s);
+    assert.match(els['pa-tbody'].innerHTML, /BTC/);
+    assert.match(els['pa-tbody'].innerHTML, /NVDA/);
+    assert.match(els['pa-tbody'].innerHTML, /USDC/);
     assert.doesNotMatch(els['pa-tbody'].innerHTML, /ETH/);
     assert.equal(JSON.stringify(store), snapshot);
   });

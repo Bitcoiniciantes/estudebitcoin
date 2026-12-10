@@ -252,6 +252,8 @@ test('marcadores dinâmicos de máxima e mínima nos pavios (Candles vs Linha, p
   const extremeTexts = () => calls.filter(([op, , , , meta]) => op === 'fillText' && meta?.font === '11.5px system-ui');
 
   // 1. Modo Candles identifica máxima e mínima visíveis (últimos 40 candles)
+  calls.length = 0;
+  mounted.draw();
   const initial = extremeTexts();
   assert.deepEqual(initial.map(([, label]) => label), ['48.766,96', '45.552,11']);
   assert.equal(initial[0][4].textAlign, 'left', 'extremo no meio aponta para a direita');
@@ -449,14 +451,18 @@ test('Raio de Tendência TradingView: 2 cliques em (t,p), estabilidade pan/zoom/
   canvas.emit('keydown', { key: 'Delete', target: { tagName: 'INPUT' } });
   assert.equal(mounted.getDrawings().length, countBeforeEditKey, 'Delete em INPUT não apaga desenho');
 
-  // 9. Trava mobile / touch: pointerType === 'touch' e innerWidth <= 768 bloqueiam criação mantendo leitura
+  // 9. Desenho mobile / touch: pointerType === 'touch' e innerWidth <= 768 permitem criar Linha H e Raio, além de desselecionar sem apagar
   mounted.setDrawMode('hline');
   canvas.emit('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 200, clientY: 160, button: 0 });
-  assert.equal(mounted.getDrawings().length, countBeforeEditKey, 'toque não cria desenho');
+  assert.equal(mounted.getDrawings().length, countBeforeEditKey + 1, 'toque cria Linha H no mobile');
+  assert.ok(mounted.getSelectedDrawingId(), 'Linha H criada por toque fica selecionada');
+  assert.equal(mounted.clearDrawingSelection(), true, 'desselecionar preserva o desenho');
+  assert.equal(mounted.getDrawings().length, countBeforeEditKey + 1);
   const prevWidth = globalThis.innerWidth;
   globalThis.innerWidth = 768;
   mounted.setDrawMode('ray');
-  assert.equal(mounted.getDrawMode(), null, 'largura <= 768px bloqueia modo criação');
+  assert.equal(mounted.getDrawMode(), 'ray', 'largura <= 768px permite modo criação de Raio');
+  mounted.setDrawMode(null);
   globalThis.innerWidth = prevWidth;
 
   mounted.destroy();

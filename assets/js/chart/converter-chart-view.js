@@ -90,7 +90,7 @@
   function mount(panel, {
     kind, candles, currency, limit, axisWidth, overlay, onWindowStats,
     onRaysChange, onRayCreateModeChange, onDrawingsChange, onDrawModeChange,
-    onDrawingSelectionChange,
+    onDrawingSelectionChange, onScaleChange,
     onViewChange, onCrosshairChange, onAxisWidthChange,
     compact = false, navigationEnabled = () => true
   }) {
@@ -233,7 +233,17 @@
       return false;
     }
     function notifySelectionChange() {
-      onDrawingSelectionChange?.(selectedDrawingId);
+      const selectedItem = selectedDrawingId
+        ? drawings.find(d => d.id === selectedDrawingId) || null
+        : null;
+      onDrawingSelectionChange?.(selectedDrawingId, selectedItem ? { ...selectedItem } : null);
+    }
+    function clearDrawingSelection() {
+      if (!selectedDrawingId) return false;
+      selectedDrawingId = null;
+      notifySelectionChange();
+      draw();
+      return true;
     }
     function hitTestDrawing(p, isTouch = false) {
       if (!p || !isInPlot(p) || !drawings.length) return null;
@@ -1056,8 +1066,10 @@
     select.value = scale;
     function setScale(value, redraw = draw) {
       if (value === 'manual' && !manual) manual = currentRange;
+      const changed = scale !== value;
       scale = value;
       select.value = value;
+      if (changed) onScaleChange?.(scale);
       redraw();
     }
     select.addEventListener('change', () => setScale(select.value));
@@ -1126,8 +1138,10 @@
           manual = null;
           view.count = canvas.clientWidth < 600 ? 40 : 80;
           view.now();
+          const scaleChanged = scale !== 'auto';
           scale = 'auto';
           select.value = scale;
+          if (scaleChanged) onScaleChange?.(scale);
         }
         draw();
       },
@@ -1193,7 +1207,12 @@
       setRayCreateMode,
       isRayCreateMode() { return drawMode === 'ray'; },
       getSelectedDrawingId() { return selectedDrawingId; },
+      getSelectedDrawing() {
+        const item = selectedDrawingId ? drawings.find(d => d.id === selectedDrawingId) || null : null;
+        return item ? { ...item } : null;
+      },
       getSelectedRayId() { return selectedDrawingId; },
+      clearDrawingSelection,
       deleteSelectedDrawing,
       deleteSelectedRay: deleteSelectedDrawing,
       clearDrawings() {

@@ -196,6 +196,7 @@ describe('TTL por origem + prioridade (caminho real)', () => {
     assert.equal(Object.keys(PA._test.getLive()).length, 1);
     PA.enterRemoteMode('uid-B');
     assert.equal(Object.keys(PA._test.getLive()).length, 0, 'live limpo');
+    PA.getUI().loading = false;
     fire('BTC', 70000, 9.9, 'snapshot');
     assert.ok(PA._test.getLive()['BTC'], 'novo live na carteira B');
   });

@@ -416,7 +416,7 @@ test('toque simples mostra e some ao soltar; toque duplo fixa o alvo e outro toq
   const stats = h.get('preev-v2-change').textContent;
   pointer('pointerdown', 100);
   assert.notEqual(readout(), latest, 'o candle já aparece antes de soltar o dedo');
-  assert.ok(h.drawingCalls.some(([op, text, , , , font]) => op === 'fillText' && text === label && font === '600 11px system-ui'));
+  assert.ok(h.drawingCalls.some(([op, text, , , , font]) => op === 'fillText' && text === label && /^600 10\.5px ui-monospace/.test(String(font))));
   pointer('pointermove', 107);
   pointer('pointerup', 107);
   pointer('pointerleave', 107);
@@ -595,12 +595,12 @@ test('o botão S/R do V2 alterna os níveis originais sem mudar a escala Auto', 
   assert.deepEqual(h.alerts, []);
 });
 
-test('rótulos de S/R no V2 usam 14 px no desktop e 12,6 px no mobile, sem mudar os níveis', async () => {
+test('rótulos de S/R no V2 usam badge unificado no eixo Y (10,5 px), sem mudar os níveis', async () => {
   const v1 = setup({ chart: 'v1' });
   const v2 = setup({ chart: 'v2' });
   const mobile = setup({ chart: 'v2', width: 390, mobile: true });
   await settle();
-  for (const [h, size] of [[v1, '10px'], [v2, '14px'], [mobile, '12.6px']]) {
+  for (const [h, size] of [[v1, '10px'], [v2, '10.5px'], [mobile, '10.5px']]) {
     for (const direction of ['S ', 'R ']) {
       const label = h.drawingCalls.find(([op, text]) => op === 'fillText' && String(text).startsWith(direction));
       assert.ok(label, 'rótulo ' + direction);
@@ -936,7 +936,12 @@ test('tela cheia usa .preev__container, categorias diretas no topo, cotação+% 
   assert.deepEqual(ensured, ['stocks']);
   assert.equal(chips.length, 1);
   assert.equal(chips[0].dataset.fsSymbol, 'GC=F');
-  assert.deepEqual(chips[0].children.map(c => c.textContent), ['OURO', '$ 2.650,40', '+1,25%']);
+  const chipSummary = chip => [
+    chip.children[0].children[1]?.textContent ?? chip.children[0].textContent,
+    chip.children[1].textContent,
+    chip.children[2].textContent
+  ];
+  assert.deepEqual(chipSummary(chips[0]), ['OURO', '$ 2.650,40', '+1,25%']);
 
   // Selecionar OURO fecha popover e exibe OURO (não GC=F) no topo
   h.emit(chips[0], 'click', { stopPropagation() {} });
@@ -948,7 +953,7 @@ test('tela cheia usa .preev__container, categorias diretas no topo, cotação+% 
   h.fsTab('b3');
   assert.equal(fsPopover.hidden, false);
   await settle();
-  assert.deepEqual(chips[0].children.map(c => c.textContent), ['PETR4', 'R$ 38,40', '-1,10%']);
+  assert.deepEqual(chipSummary(chips[0]), ['PETR4', 'R$ 38,40', '-1,10%']);
   h.fsTab('b3');
   assert.equal(fsPopover.hidden, true, 'clicar novamente na mesma categoria fecha o painel');
 });

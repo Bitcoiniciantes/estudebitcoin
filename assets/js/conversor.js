@@ -40,6 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let visualChart = null;
   let syncFsHeroDisplay = null;
   let syncFsRsiData = null;
+  let syncMfsHeaderDisplay = null;
   let visualGeneration = -1;
   let visualHistoryRequest = null;
   let visualCandles = [];
@@ -146,6 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (externalAsset && externalAsset.kind === 'stock' && window.DynamicSR && window.DynamicSR.isActive()) {
       window.DynamicSR.deactivate();
       if (srToggleBtn) srToggleBtn.setAttribute('aria-pressed', 'false');
+      syncMfsHeaderDisplay?.();
     }
     clearTimeout(stockPollTimer);
     stockPollTimer = null;
@@ -917,6 +919,7 @@ document.addEventListener('DOMContentLoaded', () => {
           srToggleBtn.setAttribute('aria-pressed', 'true');
           srToggleBtn.title = 'Desligar S/R Dinâmico';
         }
+        syncMfsHeaderDisplay?.();
         drawActiveChart();
       }
     }
@@ -929,6 +932,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else {
         window.DynamicSR.deactivate();
         if (srToggleBtn) srToggleBtn.setAttribute('aria-pressed', 'false');
+        syncMfsHeaderDisplay?.();
       }
     }
   }
@@ -1775,6 +1779,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const isActive = window.DynamicSR.isActive();
     srToggleBtn.setAttribute('aria-pressed', String(isActive));
     srToggleBtn.title = isActive ? 'Desligar S/R Dinâmico' : 'S/R Dinâmico — Suporte e Resistência da última vela fechada';
+    syncMfsHeaderDisplay?.();
     drawActiveChart();
   });
   window.addEventListener('beforeunload', () => {
@@ -1836,6 +1841,7 @@ document.addEventListener('DOMContentLoaded', () => {
         visualChart.draw();
         if (fsRsiPane) fsRsiPane.draw();
       }
+      syncMfsHeaderDisplay?.();
     };
     let fsRsiPane = null;
     let fsRsiHost = null;
@@ -1916,9 +1922,23 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         setDrawMenu(false);
       },
-      onDrawingSelectionChange(selectedId) {
-        const mfsDeleteBtn = document.getElementById('preev-mfs-delete');
-        if (mfsDeleteBtn) mfsDeleteBtn.hidden = !selectedId;
+      onDrawingSelectionChange(selectedId, selectedDrawing) {
+        const pill = document.getElementById('preev-draw-selection-pill');
+        const labelEl = document.getElementById('preev-draw-selection-label');
+        if (!pill) return;
+        if (!selectedId) {
+          pill.hidden = true;
+          return;
+        }
+        if (labelEl) {
+          labelEl.textContent = selectedDrawing?.type === 'hline'
+            ? 'Linha H selecionada'
+            : 'Raio selecionado';
+        }
+        pill.hidden = false;
+      },
+      onScaleChange() {
+        syncMfsHeaderDisplay?.();
       },
       onWindowStats(stats, currency) {
         const change = stats?.change;
@@ -1966,14 +1986,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const fullscreenButton = chartWrap.querySelector('[data-fullscreen]');
     const requestFs = () => fullscreenTarget.requestFullscreen?.() || fullscreenTarget.webkitRequestFullscreen?.();
     const exitFs = () => document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+    let pseudoFullscreenActive = false;
+    let fsHistoryPushed = false;
     const isNativeFullscreen = () =>
       (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget;
-    const isPseudoFullscreen = () =>
-      Boolean(fullscreenTarget.classList?.contains('is-mobile-chart-fs'));
-    const isTargetFullscreen = () =>
-      isNativeFullscreen() || isPseudoFullscreen() || Boolean(fullscreenTarget.classList?.contains('is-chart-fullscreen'));
+    const getFsMode = () => (isNativeFullscreen() ? 'native' : pseudoFullscreenActive ? 'pseudo' : 'off');
+    const isPseudoFullscreen = () => getFsMode() === 'pseudo';
+    const isTargetFullscreen = () => getFsMode() !== 'off';
     const prefersPseudoFullscreen = () =>
       Boolean(mobilePointer?.matches || window.innerWidth <= 900 || (!fullscreenTarget.requestFullscreen && !fullscreenTarget.webkitRequestFullscreen));
+    if (fullscreenTarget.dataset) fullscreenTarget.dataset.fsMode = 'off';
+    fullscreenTarget.setAttribute?.('data-fs-mode', 'off');
 
     const fsPicker = document.getElementById('preev-fs-picker');
     const fsHero = document.getElementById('preev-fs-hero');
@@ -2040,7 +2063,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const sym = String(item?.symbol || '').trim().toUpperCase();
       const ticker = String(item?.ticker || sym || '?').trim();
       const isBtc = sym === 'BTC' || sym === 'BTCUSDT' || sym === 'BTCBRL';
-      const baseClass = el.classList.contains('preev__fs-chip-icon')
+      const baseClass = el.classList?.contains?.('preev__fs-chip-icon')
         ? 'preev__fs-icon preev__fs-chip-icon'
         : 'preev__fs-icon';
       if (isBtc) {
@@ -2432,58 +2455,86 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     syncFsRsiButton();
-    fsRsiToggleBtn?.addEventListener('click', () => {
+    function toggleFsRsi() {
       if (!isTargetFullscreen()) return;
       fsRsiEnabled = !fsRsiEnabled;
       saveFsRsiPreference(fsRsiEnabled);
       syncFsRsiButton();
       if (fsRsiEnabled) mountFsRsiPane();
       else destroyFsRsiPane();
+      syncMfsHeaderState();
+    }
+    fsRsiToggleBtn?.addEventListener('click', toggleFsRsi);
+
+    const drawPill = document.getElementById('preev-draw-selection-pill');
+    const drawPillDeleteBtn = document.getElementById('preev-draw-selection-delete');
+    const drawPillDismissBtn = document.getElementById('preev-draw-selection-dismiss');
+    if (drawPill) {
+      ['pointerdown', 'mousedown', 'click'].forEach(evt =>
+        drawPill.addEventListener(evt, e => e.stopPropagation())
+      );
+    }
+    drawPillDeleteBtn?.addEventListener('click', () => {
+      visualChart.deleteSelectedDrawing();
+    });
+    drawPillDismissBtn?.addEventListener('click', () => {
+      visualChart.clearDrawingSelection?.();
     });
 
     const mfsAssetBtn = document.getElementById('preev-mfs-asset');
-    const mfsTfBtns = document.querySelectorAll('[data-mfs-tf]');
-    const mfsDeleteBtn = document.getElementById('preev-mfs-delete');
+    const mfsTfBtns = document.querySelectorAll?.('[data-mfs-tf]') || [];
     const mfsHlineBtn = document.getElementById('preev-mfs-hline');
     const mfsRayBtn = document.getElementById('preev-mfs-ray');
     const mfsSearchBtn = document.getElementById('preev-mfs-search');
     const mfsNowBtn = document.getElementById('preev-mfs-now');
-    const mfsAlertsBtn = document.getElementById('preev-mfs-alerts');
     const mfsMoreBtn = document.getElementById('preev-mfs-more');
     const mfsMenu = document.getElementById('preev-mfs-menu');
-    const mfsThemeBtn = document.getElementById('preev-mfs-theme');
-    const mfsScaleBtn = document.getElementById('preev-mfs-scale');
+    const mfsThemeOpts = document.querySelectorAll?.('[data-mfs-theme]') || [];
+    const mfsScaleOpts = document.querySelectorAll?.('[data-mfs-scale]') || [];
     const mfsSrBtn = document.getElementById('preev-mfs-sr');
+    const mfsRsiBtn = document.getElementById('preev-mfs-rsi');
     const mfsExitBtn = document.getElementById('preev-mfs-exit');
     const mfsPopover = document.getElementById('preev-mfs-popover');
     const mfsSearchInput = document.getElementById('preev-mfs-search-input');
-    const mfsTabBtns = document.querySelectorAll('[data-mfs-tab]');
+    const mfsTabBtns = document.querySelectorAll?.('[data-mfs-tab]') || [];
     const mfsGrid = document.getElementById('preev-mfs-grid');
     let mfsActiveTab = 'crypto';
 
     function syncMfsHeaderState() {
       if (mfsAssetBtn) mfsAssetBtn.textContent = `${friendlyFullscreenTicker()} ▾`;
       mfsTfBtns.forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.mfsTf === activeTimeframe);
+        btn.classList?.toggle('active', btn.dataset.mfsTf === activeTimeframe);
       });
-      const themeVal = document.querySelector('[data-mfs-theme-val]');
-      if (themeVal) themeVal.textContent = chartWrap.dataset.chartTheme === 'light' ? 'Claro' : 'Escuro';
+      const currentTheme = chartWrap.dataset.chartTheme === 'light' ? 'light' : 'dark';
+      mfsThemeOpts.forEach(btn => {
+        const active = btn.dataset.mfsTheme === currentTheme;
+        btn.classList?.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
       const scaleEl = chartWrap.querySelector('[data-scale]');
-      const scaleVal = document.querySelector('[data-mfs-scale-val]');
-      if (scaleVal && scaleEl) scaleVal.textContent = scaleEl.value === 'manual' ? 'Manual' : 'Auto';
+      const currentScale = scaleEl?.value === 'manual' ? 'manual' : 'auto';
+      mfsScaleOpts.forEach(btn => {
+        const active = btn.dataset.mfsScale === currentScale;
+        btn.classList?.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
       const srToggle = document.getElementById('preev-sr-toggle');
-      const srVal = document.querySelector('[data-mfs-sr-val]');
-      if (srVal && srToggle) srVal.textContent = srToggle.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off';
-      const pushBtn = document.getElementById('push-activate-btn');
-      if (mfsAlertsBtn) {
-        const hasAlerts = Boolean(window.PushSubscribe || (pushBtn && pushBtn.style.display !== 'none'));
-        mfsAlertsBtn.hidden = !hasAlerts;
-        const enabled = Boolean(window.PushSubscribe?.isEnabled?.());
-        mfsAlertsBtn.classList.toggle('active', enabled);
-        mfsAlertsBtn.setAttribute('aria-pressed', String(enabled));
+      const srActive = typeof srToggle?.getAttribute === 'function'
+        ? srToggle.getAttribute('aria-pressed') === 'true'
+        : Boolean(window.DynamicSR?.isActive?.());
+      if (mfsSrBtn) {
+        mfsSrBtn.setAttribute('aria-checked', String(srActive));
+        const srVal = mfsSrBtn.querySelector?.('[data-mfs-sr-val]');
+        if (srVal) srVal.textContent = srActive ? 'On' : 'Off';
+      }
+      if (mfsRsiBtn) {
+        mfsRsiBtn.setAttribute('aria-checked', String(Boolean(fsRsiEnabled)));
+        const rsiVal = mfsRsiBtn.querySelector?.('[data-mfs-rsi-val]');
+        if (rsiVal) rsiVal.textContent = fsRsiEnabled ? 'On' : 'Off';
       }
       if (mfsExitBtn) mfsExitBtn.hidden = !isTargetFullscreen();
     }
+    syncMfsHeaderDisplay = syncMfsHeaderState;
 
     function closeMfsMenu() {
       if (!mfsMenu) return;
@@ -2613,9 +2664,7 @@ document.addEventListener('DOMContentLoaded', () => {
       syncMfsHeaderState();
     }));
     tfBtns.forEach(btn => btn.addEventListener('click', () => syncMfsHeaderState()));
-    mfsDeleteBtn?.addEventListener('click', () => {
-      visualChart.deleteSelectedDrawing();
-    });
+    chartWrap.querySelector('[data-scale]')?.addEventListener('change', () => syncMfsHeaderState());
     mfsHlineBtn?.addEventListener('click', () => {
       hideTooltip();
       visualChart.setDrawMode(visualChart.getDrawMode() === 'hline' ? null : 'hline');
@@ -2627,10 +2676,6 @@ document.addEventListener('DOMContentLoaded', () => {
     mfsNowBtn?.addEventListener('click', () => {
       chartWrap.querySelector('[data-now]')?.click();
     });
-    mfsAlertsBtn?.addEventListener('click', () => {
-      document.getElementById('push-activate-btn')?.click();
-      setTimeout(syncMfsHeaderState, 120);
-    });
     mfsMoreBtn?.addEventListener('click', e => {
       e.stopPropagation();
       closeMfsPopover();
@@ -2640,27 +2685,31 @@ document.addEventListener('DOMContentLoaded', () => {
       mfsMoreBtn.setAttribute('aria-expanded', String(!nextHidden));
       if (!nextHidden) syncMfsHeaderState();
     });
-    mfsThemeBtn?.addEventListener('click', () => {
-      themeToggle?.click();
+    mfsMenu?.addEventListener('click', e => e.stopPropagation());
+    mfsThemeOpts.forEach(btn => btn.addEventListener('click', () => {
+      const nextTheme = btn.dataset.mfsTheme === 'light' ? 'light' : 'dark';
+      if (chartWrap.dataset.chartTheme !== nextTheme) {
+        applyChartTheme(nextTheme, { persist: true, redraw: true });
+      }
       syncMfsHeaderState();
-      closeMfsMenu();
-    });
-    mfsScaleBtn?.addEventListener('click', () => {
+    }));
+    mfsScaleOpts.forEach(btn => btn.addEventListener('click', () => {
+      const nextScale = btn.dataset.mfsScale === 'manual' ? 'manual' : 'auto';
       const scaleEl = chartWrap.querySelector('[data-scale]');
-      if (scaleEl) {
-        scaleEl.value = scaleEl.value === 'manual' ? 'auto' : 'manual';
+      if (scaleEl && scaleEl.value !== nextScale) {
+        scaleEl.value = nextScale;
         scaleEl.dispatchEvent(new Event('change'));
       }
       syncMfsHeaderState();
-      closeMfsMenu();
-    });
+    }));
     mfsSrBtn?.addEventListener('click', () => {
       document.getElementById('preev-sr-toggle')?.click();
       syncMfsHeaderState();
-      closeMfsMenu();
     });
+    mfsRsiBtn?.addEventListener('click', toggleFsRsi);
     mfsExitBtn?.addEventListener('click', async () => {
       closeMfsMenu();
+      closeMfsPopover();
       if (isNativeFullscreen()) {
         try { await exitFs(); } catch {}
       } else {
@@ -2668,10 +2717,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     document.addEventListener('click', e => {
-      if (mfsPopover && !mfsPopover.hidden && !mfsPopover.contains(e.target) && e.target !== mfsAssetBtn && !mfsSearchBtn?.contains(e.target)) {
+      if (mfsPopover && !mfsPopover.hidden && !mfsPopover.contains?.(e.target) && !mfsAssetBtn?.contains?.(e.target) && !mfsSearchBtn?.contains?.(e.target)) {
         closeMfsPopover();
       }
-      if (mfsMenu && !mfsMenu.hidden && !mfsMenu.contains(e.target) && e.target !== mfsMoreBtn) {
+      if (mfsMenu && !mfsMenu.hidden && !mfsMenu.contains?.(e.target) && !mfsMoreBtn?.contains?.(e.target)) {
         closeMfsMenu();
       }
     });
@@ -2684,15 +2733,37 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     const enterPseudoFullscreen = () => {
-      fullscreenTarget.classList?.add('is-chart-fullscreen', 'is-mobile-chart-fs');
-      document.body.classList?.add('is-chart-fullscreen-active');
+      if (pseudoFullscreenActive) return;
+      pseudoFullscreenActive = true;
+      if (!fsHistoryPushed && window.history?.pushState) {
+        try {
+          const currentState = (window.history.state && typeof window.history.state === 'object') ? window.history.state : {};
+          window.history.pushState({ ...currentState, preevChartFs: true }, '');
+          fsHistoryPushed = true;
+        } catch {}
+      }
       syncFullscreenUi();
     };
-    const exitPseudoFullscreen = () => {
-      fullscreenTarget.classList?.remove('is-chart-fullscreen', 'is-mobile-chart-fs');
-      document.body.classList?.remove('is-chart-fullscreen-active');
-      syncFullscreenUi();
+    const exitPseudoFullscreen = ({ fromPopstate = false } = {}) => {
+      const wasPseudo = pseudoFullscreenActive;
+      pseudoFullscreenActive = false;
+      if (wasPseudo) syncFullscreenUi();
+      if (!fromPopstate && fsHistoryPushed) {
+        fsHistoryPushed = false;
+        if (window.history?.state?.preevChartFs && window.history?.back) {
+          try { window.history.back(); } catch {}
+        }
+      }
     };
+    window.addEventListener('popstate', () => {
+      if (!fsHistoryPushed && !pseudoFullscreenActive) return;
+      fsHistoryPushed = false;
+      if (pseudoFullscreenActive) {
+        exitPseudoFullscreen({ fromPopstate: true });
+      } else if (isNativeFullscreen()) {
+        void exitFs();
+      }
+    });
 
     fullscreenButton.addEventListener('click', async () => {
       try {
@@ -2714,8 +2785,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     const syncFullscreenUi = () => {
       const nativeActive = isNativeFullscreen();
-      const pseudoActive = isPseudoFullscreen();
-      const active = nativeActive || pseudoActive;
+      if (nativeActive && pseudoFullscreenActive) pseudoFullscreenActive = false;
+      const mode = getFsMode();
+      const active = mode !== 'off';
+      const pseudoActive = mode === 'pseudo';
+      if (fullscreenTarget.dataset) fullscreenTarget.dataset.fsMode = mode;
+      fullscreenTarget.setAttribute?.('data-fs-mode', mode);
       fullscreenTarget.classList?.toggle('is-chart-fullscreen', active);
       document.body.classList?.toggle('is-chart-fullscreen-active', pseudoActive);
       fullscreenButton.textContent = active ? 'Sair da tela cheia' : 'Tela cheia';
