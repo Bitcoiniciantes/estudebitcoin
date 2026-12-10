@@ -1026,6 +1026,10 @@
       top: 6px;
       left: 8px;
       z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1px;
       pointer-events: none;
       background: rgba(20, 30, 47, 0.58);
       padding: 2px 7px;
@@ -1039,6 +1043,65 @@
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-ohlc {
       font-size: 11px;
       line-height: 1.3;
+    }
+    .preev__mfs-change24h { display: none; }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-change24h {
+      display: block;
+      font: 700 11.5px/1.25 ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+      white-space: nowrap;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-change24h.up {
+      color: var(--up);
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-change24h.down {
+      color: var(--down);
+    }
+    .preev__mfs-asset-nav { display: none; }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-asset-nav {
+      position: absolute;
+      bottom: 0;
+      z-index: 25;
+      width: 34px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid rgba(165, 180, 202, 0.24);
+      border-radius: 7px;
+      background: rgba(20, 30, 47, 0.84);
+      color: var(--chart-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      backdrop-filter: blur(4px);
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      transition: background .14s ease, border-color .14s ease, opacity .14s ease;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-asset-nav--prev {
+      left: 4px;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-asset-nav--next {
+      right: 6px;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"][data-chart-theme="light"] .preev__mfs-asset-nav {
+      background: rgba(255, 255, 255, 0.9);
+      border-color: rgba(23, 35, 56, 0.2);
+      color: var(--chart-ink);
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-asset-nav:active {
+      border-color: var(--accent);
+      background: rgba(41, 98, 255, 0.22);
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-asset-nav svg {
+      width: 14px;
+      height: 14px;
+      display: block;
+      pointer-events: none;
     }
     /* Ajustes de paisagem limitados estritamente ao fullscreen ativo */
     @media (orientation: landscape) and (max-height: 540px) {
@@ -2435,6 +2498,7 @@
           <div class="preev__v2-stage">
             <div class="preev__v2-info">
               <output class="preev__v2-ohlc" data-ohlc></output>
+              <span id="preev-mfs-change24h" class="preev__mfs-change24h" aria-label="Variação 24h">--</span>
               <span data-status hidden></span>
             </div>
             <div id="preev-fs-watermark" class="preev__fs-watermark" aria-hidden="true">
@@ -2442,6 +2506,12 @@
               <div id="preev-fs-watermark-name" class="preev__fs-watermark-name"></div>
             </div>
             <canvas id="preev-canvas"></canvas>
+            <button id="preev-mfs-prev" class="preev__mfs-asset-nav preev__mfs-asset-nav--prev" type="button" aria-label="Ativo anterior" title="Ativo anterior">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="16 5 6 12 16 19 16 5"/></svg>
+            </button>
+            <button id="preev-mfs-next" class="preev__mfs-asset-nav preev__mfs-asset-nav--next" type="button" aria-label="Próximo ativo" title="Próximo ativo">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="8 5 18 12 8 19 8 5"/></svg>
+            </button>
             <div id="preev-draw-selection-pill" class="preev__draw-pill" hidden role="region" aria-label="Desenho selecionado">
               <span id="preev-draw-selection-label" class="preev__draw-pill-label">Raio selecionado</span>
               <button id="preev-draw-selection-delete" class="preev__draw-pill-delete" type="button">Apagar</button>
@@ -3092,7 +3162,7 @@
 <script defer src="assets/js/chart/converter-chart-view.js?v=23"></script>
 <script defer src="assets/js/chart/fullscreen-rsi-pane.js?v=1"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>
-<script defer src="assets/js/conversor.js?v=36"></script>
+<script defer src="assets/js/conversor.js?v=37"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=33"></script>
 

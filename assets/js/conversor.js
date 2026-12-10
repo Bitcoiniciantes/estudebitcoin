@@ -2004,8 +2004,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const fsTickerEl = document.getElementById('preev-fs-ticker');
     const fsPriceEl = document.getElementById('preev-fs-price');
     const fsChangeEl = document.getElementById('preev-fs-change');
+    const mfsChange24hEl = document.getElementById('preev-mfs-change24h');
     const fsPrevBtn = document.getElementById('preev-fs-prev');
     const fsNextBtn = document.getElementById('preev-fs-next');
+    const mfsPrevBtn = document.getElementById('preev-mfs-prev');
+    const mfsNextBtn = document.getElementById('preev-mfs-next');
     const fsOthersBtn = document.getElementById('preev-fs-others');
     const fsPopover = document.getElementById('preev-fs-popover');
     const fsGrid = document.getElementById('preev-fs-grid');
@@ -2112,6 +2115,12 @@ document.addEventListener('DOMContentLoaded', () => {
       per.textContent = period;
       el.appendChild(per);
     }
+    function renderMfsChange24h(el, ch) {
+      if (!el) return;
+      const info = formatChipChange(ch);
+      el.className = 'preev__mfs-change24h' + info.cls;
+      el.textContent = info.rounded === null ? '--' : info.text;
+    }
     function syncFsTabButtons() {
       const isOpen = Boolean(fsPopover && !fsPopover.hidden);
       fsTabBtns.forEach(btn => {
@@ -2125,7 +2134,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     function renderFsHero() {
-      if (!fsHero) return;
+      if (!fsHero && !mfsChange24hEl) return;
       const catalog = getCatalog();
       const targetSym = currentCatalogSymbol();
       const pos = findCurrentAssetPosition(catalog);
@@ -2146,11 +2155,12 @@ document.addEventListener('DOMContentLoaded', () => {
       if (mfsAssetEl) mfsAssetEl.textContent = `${item.ticker || friendlyFullscreenTicker()} ▾`;
       if (fsPriceEl) fsPriceEl.textContent = formatChipPrice(item);
       renderFsHeroChange(fsChangeEl, item.changePct, fsPeriodLabel(tab));
+      renderMfsChange24h(mfsChange24hEl, item.changePct);
       if (!fsPopover || fsPopover.hidden) {
         fsActiveTab = tab;
         syncFsTabButtons();
       }
-      if (lastFsHeroSymbol && lastFsHeroSymbol !== targetSym) {
+      if (fsHero && lastFsHeroSymbol && lastFsHeroSymbol !== targetSym) {
         fsHero.classList.remove('is-switching');
         void fsHero.offsetWidth;
         fsHero.classList.add('is-switching');
@@ -2304,6 +2314,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     fsPrevBtn?.addEventListener('click', () => stepFullscreenAsset(-1));
     fsNextBtn?.addEventListener('click', () => stepFullscreenAsset(1));
+    [mfsPrevBtn, mfsNextBtn].forEach(btn => {
+      if (!btn) return;
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(evt =>
+        btn.addEventListener(evt, e => e.stopPropagation())
+      );
+    });
+    mfsPrevBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      stepFullscreenAsset(-1);
+    });
+    mfsNextBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      stepFullscreenAsset(1);
+    });
     fsOthersBtn?.addEventListener('click', () => toggleFsOthers());
     fsTabBtns.forEach(btn => btn.addEventListener('click', () => {
       openOrToggleFsCategory(btn.dataset.fsTab || 'crypto');

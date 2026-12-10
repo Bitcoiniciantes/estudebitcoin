@@ -131,6 +131,15 @@ test('HTML e CSS atendem todos os requisitos estruturais e visuais da auditoria'
   assert.match(html, /\.has-fs-rsi\s+\.preev__draw-pill\s*\{[^}]*bottom:\s*calc\(25%\s*\+\s*38px\)/);
   assert.match(html, /\[data-fs-mode="pseudo"\]\.has-fs-rsi\s+\.preev__draw-pill\s*\{[^}]*bottom:\s*calc\(20%\s*\+\s*38px\)/);
 
+  // Variação 24h simples abaixo do H/L e setas inferiores ◀ ▶ somente no fullscreen mobile (data-fs-mode="pseudo")
+  assert.match(html, /id="preev-mfs-change24h"/);
+  assert.match(html, /\.preev__mfs-change24h\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(html, /\[data-fs-mode="pseudo"\]\s+\.preev__mfs-change24h/);
+  assert.match(html, /id="preev-mfs-prev"/);
+  assert.match(html, /id="preev-mfs-next"/);
+  assert.match(html, /\.preev__mfs-asset-nav\s*\{\s*display:\s*none;\s*\}/);
+  assert.match(html, /\[data-fs-mode="pseudo"\]\s+\.preev__mfs-asset-nav\s*\{[^}]*bottom:\s*0;[^}]*z-index:\s*25;/);
+
   // Estado unificado data-fs-mode="off|pseudo|native" e separação desktop/mobile
   assert.match(html, /class="preev__container"\s+data-fs-mode="off"/);
   assert.match(html, /#conversor \.preev__container:is\(:fullscreen,\s*:-webkit-full-screen,\s*\[data-fs-mode="native"\]\)/);
@@ -275,8 +284,11 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   make('span', 'preev-fs-ticker');
   make('span', 'preev-fs-price');
   make('span', 'preev-fs-change');
+  const mfsChange24h = make('span', 'preev-mfs-change24h');
   make('button', 'preev-fs-prev');
   make('button', 'preev-fs-next');
+  const mfsPrev = make('button', 'preev-mfs-prev');
+  const mfsNext = make('button', 'preev-mfs-next');
   make('button', 'preev-fs-others');
   const fsPopover = make('div', 'preev-fs-popover'); fsPopover.hidden = true;
   make('div', 'preev-fs-grid');
@@ -477,6 +489,30 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
       }
     }
   };
+  let currentSym = 'BTC';
+  const loadedAssets = [];
+  sandbox.EstudeBitcoin = {
+    getTickerCatalog: () => ({
+      activeTab: 'crypto',
+      categories: {
+        crypto: [
+          { category: 'crypto', kind: 'crypto', symbol: 'BTC', pair: 'BTCUSDT', ticker: 'BTC', label: 'Bitcoin', price: 89420.5, currency: 'USD', changePct: 3.02 },
+          { category: 'crypto', kind: 'crypto', symbol: 'ETH', pair: 'ETHUSDT', ticker: 'ETH', label: 'Ethereum', price: 3120.4, currency: 'USD', changePct: -4.0 },
+          { category: 'crypto', kind: 'crypto', symbol: 'SOL', pair: 'SOLUSDT', ticker: 'SOL', label: 'Solana', price: 185.75, currency: 'USD', changePct: 0 }
+        ],
+        stocks: [],
+        b3: []
+      }
+    }),
+    loadAssetInConversor(symbol, kind, label) {
+      currentSym = symbol;
+      loadedAssets.push(symbol);
+      for (const fn of winListeners.get('estudebitcoin:load-asset') || []) {
+        fn({ detail: { kind, symbol, pair: symbol + 'USDT', label } });
+      }
+      return true;
+    }
+  };
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
 
@@ -487,6 +523,8 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   assert.equal(container.dataset.fsMode, 'off');
   assert.equal(mfsExit.hidden, true, 'botão X oculto fora do fullscreen');
   assert.equal(drawPill.hidden, true, 'pílula de desenho oculta sem seleção');
+  assert.equal(mfsChange24h.textContent, '+3,02%');
+  assert.equal(mfsChange24h.className, 'preev__mfs-change24h up');
 
   // 2. Entrar em pseudo-fullscreen mobile -> data-fs-mode="pseudo", botão X visível, pushState feito
   fsBtn.click();
@@ -494,6 +532,42 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   assert.equal(mfsExit.hidden, false, 'botão X visível em tela cheia real');
   assert.equal(pushStateCalls, 1);
   assert.equal(historyState?.preevChartFs, true);
+
+  // 2b. Setas inferiores ◀ ▶ navegam com loop e param propagação; % 24h acompanha imediatamente sem API extra
+  let pointerStopped = false;
+  mfsNext.dispatchEvent({ type: 'pointerdown', stopPropagation() { pointerStopped = true; } });
+  assert.equal(pointerStopped, true, 'pointerdown nas setas não vaza para o canvas');
+
+  mfsNext.click(); // BTC -> ETH (-4,00%)
+  assert.equal(currentSym, 'ETH');
+  assert.equal(mfsChange24h.textContent, '-4,00%');
+  assert.equal(mfsChange24h.className, 'preev__mfs-change24h down');
+
+  mfsNext.click(); // ETH -> SOL (0,00% neutro)
+  assert.equal(currentSym, 'SOL');
+  assert.equal(mfsChange24h.textContent, '0,00%');
+  assert.equal(mfsChange24h.className, 'preev__mfs-change24h');
+
+  mfsNext.click(); // SOL -> loop para BTC (+3,02%)
+  assert.equal(currentSym, 'BTC');
+  assert.equal(mfsChange24h.textContent, '+3,02%');
+
+  mfsPrev.click(); // BTC -> loop reverso para SOL
+  assert.equal(currentSym, 'SOL');
+
+  // Tick ao vivo atualiza imediatamente o % abaixo do H/L
+  for (const fn of winListeners.get('estudebitcoin:ticker-price') || []) {
+    fn({ detail: { symbol: 'SOL', price: 190, changePct: 2.35 } });
+  }
+  assert.equal(mfsChange24h.textContent, '+2,35%');
+  assert.equal(mfsChange24h.className, 'preev__mfs-change24h up');
+
+  // Ativo sem variação 24h disponível exibe '--'
+  for (const fn of winListeners.get('estudebitcoin:load-asset') || []) {
+    fn({ detail: { kind: 'stock', symbol: 'UNKN', pair: null, label: 'Desconhecido' } });
+  }
+  assert.equal(mfsChange24h.textContent, '--');
+  assert.equal(mfsChange24h.className, 'preev__mfs-change24h');
 
   // 3. Popover Ajustes: alternar Tema, Escala, RSI e sincronizar retorno de Escala para Auto
   mfsMore.click();
