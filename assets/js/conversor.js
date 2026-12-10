@@ -1077,7 +1077,7 @@ document.addEventListener('DOMContentLoaded', () => {
   /**
    * Desenha o preço atual (último close) como uma linha + rótulo no eixo direito.
    */
-  function drawLivePrice() {
+  function drawLivePrice(addAxisBadge) {
     if (!chartState || !candlesHistory.length) return;
     const { w, h } = chartState;
     const axisX = chartState.plot != null ? chartState.plot : (w - AXIS_W);
@@ -1097,6 +1097,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const label = visualChart
       ? prefix + window.ConverterChartView.formatPrice(last, ccy)
       : prefix + formatAxisValue(last);
+    if (typeof addAxisBadge === 'function') {
+      const surface = accent ? getComputedStyle(chartWrap).getPropertyValue('--chart-surface').trim() : '';
+      addAxisBadge({
+        py: y,
+        label,
+        bg: accent || '#16a56a',
+        fg: surface || '#0B2D5C',
+        priority: 4
+      });
+      ctx.restore();
+      return;
+    }
     ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
     const tw = ctx.measureText(label).width;
     const yClamped = Math.max(9, Math.min(h - 9, y));
@@ -1878,21 +1890,35 @@ document.addEventListener('DOMContentLoaded', () => {
       onDrawModeChange(activeMode) {
         const rayBtn = document.getElementById('preev-draw-ray');
         const hlineBtn = document.getElementById('preev-draw-hline');
+        const mfsRayBtn = document.getElementById('preev-mfs-ray');
+        const mfsHlineBtn = document.getElementById('preev-mfs-hline');
+        const isRay = activeMode === 'ray';
+        const isHline = activeMode === 'hline';
         if (rayBtn) {
-          const isRay = activeMode === 'ray';
           rayBtn.classList.toggle('active', isRay);
           rayBtn.setAttribute('aria-pressed', String(isRay));
         }
         if (hlineBtn) {
-          const isHline = activeMode === 'hline';
           hlineBtn.classList.toggle('active', isHline);
           hlineBtn.setAttribute('aria-pressed', String(isHline));
+        }
+        if (mfsRayBtn) {
+          mfsRayBtn.classList.toggle('active', isRay);
+          mfsRayBtn.setAttribute('aria-pressed', String(isRay));
+        }
+        if (mfsHlineBtn) {
+          mfsHlineBtn.classList.toggle('active', isHline);
+          mfsHlineBtn.setAttribute('aria-pressed', String(isHline));
         }
         if (drawToggleBtn) {
           drawToggleBtn.classList.toggle('active', Boolean(activeMode));
           drawToggleBtn.setAttribute('aria-pressed', String(Boolean(activeMode)));
         }
         setDrawMenu(false);
+      },
+      onDrawingSelectionChange(selectedId) {
+        const mfsDeleteBtn = document.getElementById('preev-mfs-delete');
+        if (mfsDeleteBtn) mfsDeleteBtn.hidden = !selectedId;
       },
       onWindowStats(stats, currency) {
         const change = stats?.change;
@@ -1903,9 +1929,9 @@ document.addEventListener('DOMContentLoaded', () => {
         v2Change.textContent = change == null ? '—' : `${change < 0 ? '▼' : '▲'} ${Math.abs(change).toFixed(2)}%`;
         v2Change.className = `preev__stat-item change-indicator ${direction}`;
       },
-      overlay({ width, bottom, plot, low, high, y }) {
-        chartState = { w: width, h: bottom, plot, mode: chartMode, min: low, range: high - low, priceY: y };
-        drawLivePrice();
+      overlay({ width, bottom, plot, low, high, y, addAxisBadge }) {
+        chartState = { w: width, h: bottom, plot, mode: chartMode, min: low, range: high - low, priceY: y, addAxisBadge };
+        drawLivePrice(addAxisBadge);
         const sr = window.DynamicSR?.getLevels();
         if (sr?.symbol === getSRSymbol() && sr?.timeframe === activeTimeframe) {
           window.DynamicSR.draw(srContext, chartState, visualCurrency());
@@ -1940,12 +1966,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const fullscreenButton = chartWrap.querySelector('[data-fullscreen]');
     const requestFs = () => fullscreenTarget.requestFullscreen?.() || fullscreenTarget.webkitRequestFullscreen?.();
     const exitFs = () => document.exitFullscreen?.() || document.webkitExitFullscreen?.();
+    const isNativeFullscreen = () =>
+      (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget;
+    const isPseudoFullscreen = () =>
+      Boolean(fullscreenTarget.classList?.contains('is-mobile-chart-fs'));
     const isTargetFullscreen = () =>
-      (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget ||
-      fullscreenTarget.classList?.contains('is-chart-fullscreen');
-    if (!fullscreenTarget.requestFullscreen && !fullscreenTarget.webkitRequestFullscreen) {
-      fullscreenButton.hidden = true;
-    }
+      isNativeFullscreen() || isPseudoFullscreen() || Boolean(fullscreenTarget.classList?.contains('is-chart-fullscreen'));
+    const prefersPseudoFullscreen = () =>
+      Boolean(mobilePointer?.matches || window.innerWidth <= 900 || (!fullscreenTarget.requestFullscreen && !fullscreenTarget.webkitRequestFullscreen));
 
     const fsPicker = document.getElementById('preev-fs-picker');
     const fsHero = document.getElementById('preev-fs-hero');
@@ -2091,6 +2119,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const tab = pos.index >= 0 ? pos.tab : inferAssetCategory(targetSym);
       applyFsIcon(fsIconEl, item, tab);
       if (fsTickerEl) fsTickerEl.textContent = item.ticker || friendlyFullscreenTicker();
+      const mfsAssetEl = document.getElementById('preev-mfs-asset');
+      if (mfsAssetEl) mfsAssetEl.textContent = `${item.ticker || friendlyFullscreenTicker()} ▾`;
       if (fsPriceEl) fsPriceEl.textContent = formatChipPrice(item);
       renderFsHeroChange(fsChangeEl, item.changePct, fsPeriodLabel(tab));
       if (!fsPopover || fsPopover.hidden) {
@@ -2411,17 +2441,283 @@ document.addEventListener('DOMContentLoaded', () => {
       else destroyFsRsiPane();
     });
 
+    const mfsAssetBtn = document.getElementById('preev-mfs-asset');
+    const mfsTfBtns = document.querySelectorAll('[data-mfs-tf]');
+    const mfsDeleteBtn = document.getElementById('preev-mfs-delete');
+    const mfsHlineBtn = document.getElementById('preev-mfs-hline');
+    const mfsRayBtn = document.getElementById('preev-mfs-ray');
+    const mfsSearchBtn = document.getElementById('preev-mfs-search');
+    const mfsNowBtn = document.getElementById('preev-mfs-now');
+    const mfsAlertsBtn = document.getElementById('preev-mfs-alerts');
+    const mfsMoreBtn = document.getElementById('preev-mfs-more');
+    const mfsMenu = document.getElementById('preev-mfs-menu');
+    const mfsThemeBtn = document.getElementById('preev-mfs-theme');
+    const mfsScaleBtn = document.getElementById('preev-mfs-scale');
+    const mfsSrBtn = document.getElementById('preev-mfs-sr');
+    const mfsExitBtn = document.getElementById('preev-mfs-exit');
+    const mfsPopover = document.getElementById('preev-mfs-popover');
+    const mfsSearchInput = document.getElementById('preev-mfs-search-input');
+    const mfsTabBtns = document.querySelectorAll('[data-mfs-tab]');
+    const mfsGrid = document.getElementById('preev-mfs-grid');
+    let mfsActiveTab = 'crypto';
+
+    function syncMfsHeaderState() {
+      if (mfsAssetBtn) mfsAssetBtn.textContent = `${friendlyFullscreenTicker()} ▾`;
+      mfsTfBtns.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mfsTf === activeTimeframe);
+      });
+      const themeVal = document.querySelector('[data-mfs-theme-val]');
+      if (themeVal) themeVal.textContent = chartWrap.dataset.chartTheme === 'light' ? 'Claro' : 'Escuro';
+      const scaleEl = chartWrap.querySelector('[data-scale]');
+      const scaleVal = document.querySelector('[data-mfs-scale-val]');
+      if (scaleVal && scaleEl) scaleVal.textContent = scaleEl.value === 'manual' ? 'Manual' : 'Auto';
+      const srToggle = document.getElementById('preev-sr-toggle');
+      const srVal = document.querySelector('[data-mfs-sr-val]');
+      if (srVal && srToggle) srVal.textContent = srToggle.getAttribute('aria-pressed') === 'true' ? 'On' : 'Off';
+      const pushBtn = document.getElementById('push-activate-btn');
+      if (mfsAlertsBtn) {
+        const hasAlerts = Boolean(window.PushSubscribe || (pushBtn && pushBtn.style.display !== 'none'));
+        mfsAlertsBtn.hidden = !hasAlerts;
+        const enabled = Boolean(window.PushSubscribe?.isEnabled?.());
+        mfsAlertsBtn.classList.toggle('active', enabled);
+        mfsAlertsBtn.setAttribute('aria-pressed', String(enabled));
+      }
+      if (mfsExitBtn) mfsExitBtn.hidden = !isTargetFullscreen();
+    }
+
+    function closeMfsMenu() {
+      if (!mfsMenu) return;
+      mfsMenu.hidden = true;
+      mfsMoreBtn?.setAttribute('aria-expanded', 'false');
+    }
+
+    function closeMfsPopover() {
+      if (!mfsPopover) return;
+      mfsPopover.hidden = true;
+      mfsAssetBtn?.setAttribute('aria-expanded', 'false');
+    }
+
+    function renderMfsGrid() {
+      if (!mfsGrid) return;
+      const catalog = getCatalog();
+      const query = String(mfsSearchInput?.value || '').trim().toLowerCase();
+      const cats = catalog?.categories || {};
+      let list = [];
+      if (query) {
+        const seen = new Set();
+        for (const tab of ['crypto', 'stocks', 'b3']) {
+          for (const item of cats[tab] || []) {
+            const sym = String(item.symbol || '').toUpperCase();
+            if (seen.has(sym)) continue;
+            const hay = `${item.symbol || ''} ${item.ticker || ''} ${item.label || ''}`.toLowerCase();
+            if (hay.includes(query)) {
+              seen.add(sym);
+              list.push({ item, tab });
+            }
+          }
+        }
+      } else {
+        list = (cats[mfsActiveTab] || []).map(item => ({ item, tab: mfsActiveTab }));
+      }
+      mfsTabBtns.forEach(btn => {
+        const active = !query && btn.dataset.mfsTab === mfsActiveTab;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+      });
+      const activeSym = currentCatalogSymbol();
+      mfsGrid.innerHTML = '';
+      list.forEach(({ item: rawItem, tab }) => {
+        const item = resolveFsQuote(rawItem);
+        const isCurrent = String(item.symbol || '').toUpperCase() === activeSym;
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'preev__fs-chip' + (isCurrent ? ' active' : '');
+        chip.dataset.fsSymbol = item.symbol;
+        const headEl = document.createElement('span');
+        headEl.className = 'preev__fs-chip-head';
+        const iconEl = document.createElement('span');
+        iconEl.className = 'preev__fs-icon preev__fs-chip-icon';
+        iconEl.setAttribute('aria-hidden', 'true');
+        applyFsIcon(iconEl, item, tab);
+        const symEl = document.createElement('span');
+        symEl.className = 'preev__fs-chip-sym';
+        symEl.textContent = item.ticker || item.symbol;
+        headEl.appendChild(iconEl);
+        headEl.appendChild(symEl);
+        const priceEl = document.createElement('span');
+        priceEl.className = 'preev__fs-chip-price';
+        priceEl.textContent = formatChipPrice(item);
+        const pctEl = document.createElement('span');
+        const chInfo = formatChipChange(item.changePct);
+        pctEl.className = 'preev__fs-chip-pct' + chInfo.cls;
+        pctEl.textContent = chInfo.text;
+        chip.appendChild(headEl);
+        chip.appendChild(priceEl);
+        chip.appendChild(pctEl);
+        chip.addEventListener('click', e => {
+          e.stopPropagation();
+          closeMfsPopover();
+          selectFullscreenAsset(item);
+        });
+        mfsGrid.appendChild(chip);
+      });
+    }
+
+    function openMfsPopover(focusSearch = false) {
+      if (!mfsPopover) return;
+      closeMfsMenu();
+      const catalog = getCatalog();
+      if (catalog) mfsActiveTab = findCurrentAssetPosition(catalog).tab;
+      if (mfsSearchInput && !focusSearch) mfsSearchInput.value = '';
+      mfsPopover.hidden = false;
+      mfsAssetBtn?.setAttribute('aria-expanded', 'true');
+      renderMfsGrid();
+      const loader = window.EstudeBitcoin?.ensureTickerCategory?.(mfsActiveTab);
+      if (loader && typeof loader.then === 'function') {
+        loader.then(() => {
+          if (mfsPopover && !mfsPopover.hidden) renderMfsGrid();
+        });
+      }
+      if (focusSearch && mfsSearchInput) {
+        mfsSearchInput.focus();
+      }
+    }
+
+    mfsAssetBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      if (mfsPopover && !mfsPopover.hidden) closeMfsPopover();
+      else openMfsPopover(false);
+    });
+    mfsSearchBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      if (mfsPopover && !mfsPopover.hidden && document.activeElement === mfsSearchInput) closeMfsPopover();
+      else openMfsPopover(true);
+    });
+    mfsSearchInput?.addEventListener('input', renderMfsGrid);
+    mfsTabBtns.forEach(btn => btn.addEventListener('click', e => {
+      e.stopPropagation();
+      mfsActiveTab = btn.dataset.mfsTab || 'crypto';
+      if (mfsSearchInput) mfsSearchInput.value = '';
+      renderMfsGrid();
+      const loader = window.EstudeBitcoin?.ensureTickerCategory?.(mfsActiveTab);
+      if (loader && typeof loader.then === 'function') {
+        loader.then(() => {
+          if (mfsPopover && !mfsPopover.hidden) renderMfsGrid();
+        });
+      }
+    }));
+    mfsTfBtns.forEach(btn => btn.addEventListener('click', () => {
+      const targetTf = btn.dataset.mfsTf;
+      const desktopTf = Array.from(tfBtns).find(b => b.dataset.tf === targetTf);
+      desktopTf?.click();
+      syncMfsHeaderState();
+    }));
+    tfBtns.forEach(btn => btn.addEventListener('click', () => syncMfsHeaderState()));
+    mfsDeleteBtn?.addEventListener('click', () => {
+      visualChart.deleteSelectedDrawing();
+    });
+    mfsHlineBtn?.addEventListener('click', () => {
+      hideTooltip();
+      visualChart.setDrawMode(visualChart.getDrawMode() === 'hline' ? null : 'hline');
+    });
+    mfsRayBtn?.addEventListener('click', () => {
+      hideTooltip();
+      visualChart.setDrawMode(visualChart.getDrawMode() === 'ray' ? null : 'ray');
+    });
+    mfsNowBtn?.addEventListener('click', () => {
+      chartWrap.querySelector('[data-now]')?.click();
+    });
+    mfsAlertsBtn?.addEventListener('click', () => {
+      document.getElementById('push-activate-btn')?.click();
+      setTimeout(syncMfsHeaderState, 120);
+    });
+    mfsMoreBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      closeMfsPopover();
+      if (!mfsMenu) return;
+      const nextHidden = !mfsMenu.hidden;
+      mfsMenu.hidden = nextHidden;
+      mfsMoreBtn.setAttribute('aria-expanded', String(!nextHidden));
+      if (!nextHidden) syncMfsHeaderState();
+    });
+    mfsThemeBtn?.addEventListener('click', () => {
+      themeToggle?.click();
+      syncMfsHeaderState();
+      closeMfsMenu();
+    });
+    mfsScaleBtn?.addEventListener('click', () => {
+      const scaleEl = chartWrap.querySelector('[data-scale]');
+      if (scaleEl) {
+        scaleEl.value = scaleEl.value === 'manual' ? 'auto' : 'manual';
+        scaleEl.dispatchEvent(new Event('change'));
+      }
+      syncMfsHeaderState();
+      closeMfsMenu();
+    });
+    mfsSrBtn?.addEventListener('click', () => {
+      document.getElementById('preev-sr-toggle')?.click();
+      syncMfsHeaderState();
+      closeMfsMenu();
+    });
+    mfsExitBtn?.addEventListener('click', async () => {
+      closeMfsMenu();
+      if (isNativeFullscreen()) {
+        try { await exitFs(); } catch {}
+      } else {
+        exitPseudoFullscreen();
+      }
+    });
+    document.addEventListener('click', e => {
+      if (mfsPopover && !mfsPopover.hidden && !mfsPopover.contains(e.target) && e.target !== mfsAssetBtn && !mfsSearchBtn?.contains(e.target)) {
+        closeMfsPopover();
+      }
+      if (mfsMenu && !mfsMenu.hidden && !mfsMenu.contains(e.target) && e.target !== mfsMoreBtn) {
+        closeMfsMenu();
+      }
+    });
+    window.addEventListener('estudebitcoin:ticker-catalog-updated', () => {
+      syncMfsHeaderState();
+      if (mfsPopover && !mfsPopover.hidden) renderMfsGrid();
+    });
+    window.addEventListener('estudebitcoin:ticker-price', () => {
+      if (mfsPopover && !mfsPopover.hidden) renderMfsGrid();
+    });
+
+    const enterPseudoFullscreen = () => {
+      fullscreenTarget.classList?.add('is-chart-fullscreen', 'is-mobile-chart-fs');
+      document.body.classList?.add('is-chart-fullscreen-active');
+      syncFullscreenUi();
+    };
+    const exitPseudoFullscreen = () => {
+      fullscreenTarget.classList?.remove('is-chart-fullscreen', 'is-mobile-chart-fs');
+      document.body.classList?.remove('is-chart-fullscreen-active');
+      syncFullscreenUi();
+    };
+
     fullscreenButton.addEventListener('click', async () => {
       try {
-        if ((document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget) await exitFs();
-        else await requestFs();
+        if (isTargetFullscreen()) {
+          if (isNativeFullscreen()) await exitFs();
+          else exitPseudoFullscreen();
+        } else if (prefersPseudoFullscreen()) {
+          enterPseudoFullscreen();
+        } else {
+          try {
+            await requestFs();
+          } catch {
+            enterPseudoFullscreen();
+          }
+        }
       } catch (error) {
         console.warn('Tela cheia do gráfico indisponível', error);
       }
     });
     const syncFullscreenUi = () => {
-      const active = (document.fullscreenElement || document.webkitFullscreenElement) === fullscreenTarget;
+      const nativeActive = isNativeFullscreen();
+      const pseudoActive = isPseudoFullscreen();
+      const active = nativeActive || pseudoActive;
       fullscreenTarget.classList?.toggle('is-chart-fullscreen', active);
+      document.body.classList?.toggle('is-chart-fullscreen-active', pseudoActive);
       fullscreenButton.textContent = active ? 'Sair da tela cheia' : 'Tela cheia';
       if (active) {
         renderFsHero();
@@ -2431,8 +2727,11 @@ document.addEventListener('DOMContentLoaded', () => {
         else destroyFsRsiPane();
       } else {
         closeFsPopover();
+        closeMfsPopover();
+        closeMfsMenu();
         destroyFsRsiPane();
       }
+      syncMfsHeaderState();
       visualChart.resize?.();
       if (typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => {
@@ -2443,6 +2742,19 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     document.addEventListener('fullscreenchange', syncFullscreenUi);
     document.addEventListener('webkitfullscreenchange', syncFullscreenUi);
+    const handleViewportResize = () => {
+      syncMfsHeaderState();
+      visualChart?.resize?.();
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          visualChart?.resize?.();
+          fsRsiPane?.resize?.();
+        });
+      }
+    };
+    window.addEventListener('orientationchange', handleViewportResize);
+    window.addEventListener('resize', handleViewportResize);
+    syncMfsHeaderState();
     themeToggle?.addEventListener('click', () => {
       const next = chartWrap.dataset.chartTheme === 'dark' ? 'light' : 'dark';
       applyChartTheme(next, { persist: true, redraw: true });
@@ -2472,6 +2784,16 @@ document.addEventListener('DOMContentLoaded', () => {
       if (visualChart?.getDrawMode?.()) setDrawMenu(false);
     });
     document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && mfsPopover && !mfsPopover.hidden) {
+        closeMfsPopover();
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Escape' && mfsMenu && !mfsMenu.hidden) {
+        closeMfsMenu();
+        e.preventDefault();
+        return;
+      }
       if (e.key === 'Escape' && fsPopover && !fsPopover.hidden) {
         closeFsPopover();
         e.preventDefault();
@@ -2481,6 +2803,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (isEditableField(e.target) || isEditableField(document.activeElement)) return;
       if (e.key === 'Escape' && visualChart?.getDrawMode?.()) {
         visualChart.setDrawMode(null);
+      } else if (e.key === 'Escape' && isPseudoFullscreen() && !isNativeFullscreen()) {
+        exitPseudoFullscreen();
+        e.preventDefault();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && visualChart?.getSelectedDrawingId?.()) {
         if (visualChart.deleteSelectedDrawing()) e.preventDefault();
       }

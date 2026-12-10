@@ -161,7 +161,8 @@ window.DynamicSR = (function () {
 
     var w = chartState.w;
     var h = chartState.h;
-    var plotW = w - AXIS_W;
+    var plotW = chartState.plot != null ? chartState.plot : (w - AXIS_W);
+    var addAxisBadge = typeof chartState.addAxisBadge === 'function' ? chartState.addAxisBadge : null;
 
     var yR = priceY(srLevels.resistance);
     var yS = priceY(srLevels.support);
@@ -193,14 +194,18 @@ window.DynamicSR = (function () {
       ctx.setLineDash([]);
 
       var labelR = 'R ' + fmtPrice(srLevels.resistance);
-      var twR = ctx.measureText(labelR).width;
-      var labelRY = yRClamped - 8;
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.fillRect(6, labelRY - 9, twR + 10, 16);
-      ctx.fillStyle = '#111';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(labelR, 10, labelRY - 1);
+      if (addAxisBadge) {
+        addAxisBadge({ py: yR, label: labelR, bg: '#ff4343', fg: '#ffffff', priority: 2 });
+      } else {
+        var twR = ctx.measureText(labelR).width;
+        var labelRY = yRClamped - 8;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(6, labelRY - 9, twR + 10, 16);
+        ctx.fillStyle = '#111';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(labelR, 10, labelRY - 1);
+      }
     }
 
     // --- Linha Suporte (verde) ---
@@ -216,14 +221,18 @@ window.DynamicSR = (function () {
       ctx.setLineDash([]);
 
       var labelS = 'S ' + fmtPrice(srLevels.support);
-      var twS = ctx.measureText(labelS).width;
-      var labelSY = ySClamped - 8;
-      ctx.fillStyle = 'rgba(255,255,255,0.85)';
-      ctx.fillRect(6, labelSY - 9, twS + 10, 16);
-      ctx.fillStyle = '#111';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(labelS, 10, labelSY - 1);
+      if (addAxisBadge) {
+        addAxisBadge({ py: yS, label: labelS, bg: '#4caf50', fg: '#ffffff', priority: 2 });
+      } else {
+        var twS = ctx.measureText(labelS).width;
+        var labelSY = ySClamped - 8;
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillRect(6, labelSY - 9, twS + 10, 16);
+        ctx.fillStyle = '#111';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(labelS, 10, labelSY - 1);
+      }
     }
 
     ctx.restore();

@@ -90,6 +90,7 @@
   function mount(panel, {
     kind, candles, currency, limit, axisWidth, overlay, onWindowStats,
     onRaysChange, onRayCreateModeChange, onDrawingsChange, onDrawModeChange,
+    onDrawingSelectionChange,
     onViewChange, onCrosshairChange, onAxisWidthChange,
     compact = false, navigationEnabled = () => true
   }) {
@@ -228,22 +229,26 @@
       const tag = String(el.tagName || '').toUpperCase();
       return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(el.isContentEditable);
     }
-    function isDrawingInteractionBlocked(e) {
-      if (e?.pointerType === 'touch') return true;
-      if (typeof root.innerWidth === 'number' && root.innerWidth <= 768) return true;
+    function isDrawingInteractionBlocked() {
       return false;
     }
-    function hitTestDrawing(p) {
+    function notifySelectionChange() {
+      onDrawingSelectionChange?.(selectedDrawingId);
+    }
+    function hitTestDrawing(p, isTouch = false) {
       if (!p || !isInPlot(p) || !drawings.length) return null;
+      const anchorHit = isTouch ? 18 : RAY_ANCHOR_HIT;
+      const rayHit = isTouch ? 14 : RAY_BODY_HIT;
+      const hlineHit = isTouch ? 14 : HLINE_HIT;
       // Prioridade: âncoras A/B do raio > corpo do raio > linha horizontal
       for (let i = drawings.length - 1; i >= 0; i--) {
         const d = drawings[i];
         if (d.type !== 'ray') continue;
         const proj = projectRay(d);
         if (!proj) continue;
-        if (Math.hypot(p.x - proj.x1, p.y - proj.y1) <= RAY_ANCHOR_HIT) return { id: d.id, index: i, kind: 'ray', part: 'a' };
-        if (Math.hypot(p.x - proj.x2, p.y - proj.y2) <= RAY_ANCHOR_HIT) return { id: d.id, index: i, kind: 'ray', part: 'b' };
-        if (!proj.degenerate && distPointToRay(p.x, p.y, proj.x1, proj.y1, proj.ux, proj.uy) <= RAY_BODY_HIT) {
+        if (Math.hypot(p.x - proj.x1, p.y - proj.y1) <= anchorHit) return { id: d.id, index: i, kind: 'ray', part: 'a' };
+        if (Math.hypot(p.x - proj.x2, p.y - proj.y2) <= anchorHit) return { id: d.id, index: i, kind: 'ray', part: 'b' };
+        if (!proj.degenerate && distPointToRay(p.x, p.y, proj.x1, proj.y1, proj.ux, proj.uy) <= rayHit) {
           return { id: d.id, index: i, kind: 'ray', part: 'body' };
         }
       }
@@ -251,7 +256,7 @@
         const d = drawings[i];
         if (d.type !== 'hline') continue;
         const py = priceToY(d.price);
-        if (Number.isFinite(py) && Math.abs(p.y - py) <= HLINE_HIT) {
+        if (Number.isFinite(py) && Math.abs(p.y - py) <= hlineHit) {
           return { id: d.id, index: i, kind: 'hline', part: 'hline' };
         }
       }
@@ -275,6 +280,7 @@
         selectedDrawingId = null;
         selected = null;
         setCursor('crosshair');
+        notifySelectionChange();
       } else {
         setCursor('');
       }
@@ -288,10 +294,11 @@
     function deleteSelectedDrawing() {
       if (!selectedDrawingId) return false;
       const idx = drawings.findIndex(d => d.id === selectedDrawingId);
-      if (idx < 0) { selectedDrawingId = null; return false; }
+      if (idx < 0) { selectedDrawingId = null; notifySelectionChange(); return false; }
       drawings.splice(idx, 1);
       selectedDrawingId = null;
       if (hoveredDrawingId && !drawings.some(d => d.id === hoveredDrawingId)) hoveredDrawingId = null;
+      notifySelectionChange();
       notifyDrawings();
       draw();
       return true;
@@ -307,7 +314,7 @@
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      const effAxisWidth = dynamicAxisWidth != null ? dynamicAxisWidth : (axisWidth ?? (width < 600 ? 63 : 82));
+      const effAxisWidth = dynamicAxisWidth != null ? dynamicAxisWidth : (axisWidth ?? (width < 600 ? 68 : 82));
       plot = Math.max(1, width - effAxisWidth);
       bottom = height - 32;
       const visible = view.visible;
@@ -356,34 +363,6 @@
         ctx.globalAlpha = .6;
         line(x1, y1, x2, y2, color('grid'));
         ctx.globalAlpha = 1;
-      }
-      ctx.font = '12.65px system-ui';
-      ctx.fillStyle = color('muted');
-      let maxLabelW = 0;
-      for (let i = 0; i <= 5; i++) {
-        const price = low + (high - low) * i / 5;
-        const label = formatPrice(price, currency, (high - low) / 5);
-        if (onAxisWidthChange && typeof ctx.measureText === 'function') {
-          const wLabel = ctx.measureText(label).width;
-          if (Number.isFinite(wLabel) && wLabel > maxLabelW) maxLabelW = wLabel;
-        }
-        ctx.fillText(label, plot + 5, y(price) + 4, width - plot - 6);
-      }
-      if (onAxisWidthChange) {
-        const lastClose = visible.at(-1)?.close;
-        if (Number.isFinite(lastClose) && typeof ctx.measureText === 'function') {
-          const prefix = currency === 'BRL' ? 'R$ ' : currency === 'BTC' ? '₿ ' : currency === 'USDT' ? '' : '$ ';
-          ctx.save();
-          ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
-          const liveW = ctx.measureText(prefix + formatPrice(lastClose, currency)).width;
-          ctx.restore();
-          if (Number.isFinite(liveW) && liveW > maxLabelW) maxLabelW = liveW;
-        }
-        const naturalAxisW = Math.max(axisWidth ?? 56, Math.ceil(maxLabelW + 14));
-        if (naturalAxisW !== lastMeasuredAxisWidth) {
-          lastMeasuredAxisWidth = naturalAxisW;
-          onAxisWidthChange(naturalAxisW);
-        }
       }
       grid(plot, 0, plot, bottom);
       grid(0, bottom, width, bottom);
@@ -589,31 +568,108 @@
         }
       }
       ctx.restore();
-      overlay?.({ ctx, width, bottom, plot, low, high, y });
-      if (hlineBadges.length) {
-        ctx.save();
-        ctx.font = '600 10.5px system-ui';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        for (const b of hlineBadges) {
-          const by = clamp(b.py, 9, bottom - 9);
-          ctx.fillStyle = b.color;
-          ctx.fillRect(plot + 1, by - 8.5, width - plot - 1, 17);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(formatPrice(b.price, currency, (high - low) / 5), (plot + width) / 2, by, width - plot - 5);
+      const extraAxisBadges = [];
+      const addAxisBadge = badge => {
+        if (badge && Number.isFinite(badge.py) && badge.label) {
+          extraAxisBadges.push(badge);
         }
-        ctx.restore();
+      };
+      overlay?.({ ctx, width, bottom, plot, low, high, y, addAxisBadge });
+      const activeBadges = [];
+      for (const b of extraAxisBadges) {
+        activeBadges.push({
+          py: b.py,
+          y: clamp(b.py, 9, bottom - 9),
+          label: String(b.label),
+          bg: b.bg || color('accent'),
+          fg: b.fg || '#ffffff',
+          priority: Number.isFinite(b.priority) ? b.priority : 3
+        });
+      }
+      for (const b of hlineBadges) {
+        activeBadges.push({
+          py: b.py,
+          y: clamp(b.py, 9, bottom - 9),
+          label: formatPrice(b.price, currency, (high - low) / 5),
+          bg: b.color,
+          fg: '#ffffff',
+          priority: 1
+        });
       }
       if (priceY != null) {
-        ctx.save();
-        ctx.font = '600 11px system-ui';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = color('accent');
-        ctx.fillRect(plot + 1, priceY - 9, width - plot - 1, 18);
-        ctx.fillStyle = color('chart-surface') || color('bg') || '#fff';
-        ctx.fillText(formatPrice(pointerPrice, currency, (high - low) / 5), (plot + width) / 2, priceY, width - plot - 5);
-        ctx.restore();
+        activeBadges.push({
+          py: priceY,
+          y: clamp(priceY, 9, bottom - 9),
+          label: formatPrice(pointerPrice, currency, (high - low) / 5),
+          bg: color('accent'),
+          fg: color('chart-surface') || color('bg') || '#fff',
+          priority: 5
+        });
+      }
+      if (activeBadges.length > 1) {
+        const minGap = 18;
+        const minY = 9;
+        const maxY = Math.max(minY, bottom - 9);
+        activeBadges.sort((a, b) => a.y - b.y || b.priority - a.priority);
+        for (let i = 1; i < activeBadges.length; i++) {
+          if (activeBadges[i].y - activeBadges[i - 1].y < minGap) {
+            activeBadges[i].y = activeBadges[i - 1].y + minGap;
+          }
+        }
+        if (activeBadges[activeBadges.length - 1].y > maxY) {
+          activeBadges[activeBadges.length - 1].y = maxY;
+          for (let i = activeBadges.length - 2; i >= 0; i--) {
+            if (activeBadges[i + 1].y - activeBadges[i].y < minGap) {
+              activeBadges[i].y = Math.max(minY, activeBadges[i + 1].y - minGap);
+            }
+          }
+        }
+        for (let i = 1; i < activeBadges.length; i++) {
+          if (activeBadges[i].y - activeBadges[i - 1].y < minGap) {
+            activeBadges[i].y = Math.min(maxY, activeBadges[i - 1].y + minGap);
+          }
+        }
+      }
+      ctx.save();
+      ctx.font = '12.65px system-ui';
+      ctx.fillStyle = color('muted');
+      let maxLabelW = 0;
+      for (let i = 0; i <= 5; i++) {
+        const price = low + (high - low) * i / 5;
+        const tickY = y(price);
+        const label = formatPrice(price, currency, (high - low) / 5);
+        if (typeof ctx.measureText === 'function') {
+          const wLabel = ctx.measureText(label).width;
+          if (Number.isFinite(wLabel) && wLabel > maxLabelW) maxLabelW = wLabel;
+        }
+        const collidesBadge = activeBadges.some(b => Math.abs(tickY - b.y) < 16);
+        if (!collidesBadge) {
+          ctx.fillText(label, plot + 5, tickY + 4, width - plot - 6);
+        }
+      }
+      ctx.font = '600 10.5px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const drawOrder = activeBadges.slice().sort((a, b) => a.priority - b.priority);
+      for (const b of drawOrder) {
+        if (typeof ctx.measureText === 'function') {
+          const bw = ctx.measureText(b.label).width;
+          if (Number.isFinite(bw) && bw > maxLabelW) maxLabelW = bw;
+        }
+        ctx.fillStyle = b.bg;
+        ctx.fillRect(plot + 1, b.y - 8.5, width - plot - 1, 17);
+        ctx.fillStyle = b.fg;
+        ctx.fillText(b.label, plot + 4, b.y, width - plot - 6);
+      }
+      ctx.restore();
+      const naturalAxisW = clamp(Math.max(axisWidth ?? 56, Math.ceil(maxLabelW + 14)), 56, 136);
+      if (naturalAxisW !== lastMeasuredAxisWidth) {
+        lastMeasuredAxisWidth = naturalAxisW;
+        onAxisWidthChange?.(naturalAxisW);
+        if (dynamicAxisWidth == null && naturalAxisW > effAxisWidth) {
+          dynamicAxisWidth = naturalAxisW;
+          drawOnFrame();
+        }
       }
       const c = visible[index];
       const timestamp = intraday ? date.format(c.time) + ' ' + hour.format(c.time) : dateFormat.format(c.time);
@@ -735,8 +791,7 @@
       if (!currentRange || !view.visible.length || e.button !== 0) return;
       const p = position(e);
       if (p.y < 0 || p.y >= bottom) return;
-      const blocked = isDrawingInteractionBlocked(e);
-      if (drawMode && !blocked && isInPlot(p)) {
+      if (drawMode && isInPlot(p)) {
         if (e.pointerType !== 'touch') canvas.focus?.({ preventScroll: true });
         if (drawMode === 'hline') {
           const price = yToPrice(p.y);
@@ -746,6 +801,7 @@
           hlinePreviewPrice = null;
           drawMode = null;
           setCursor('');
+          notifySelectionChange();
           onDrawModeChange?.(null);
           onRayCreateModeChange?.(false);
           notifyDrawings();
@@ -756,7 +812,7 @@
         const price = yToPrice(p.y);
         if (!rayDraft) {
           rayDraft = { t1: t, p1: price };
-          rayPreview = { t2: t, p2: price };
+          rayPreview = e.pointerType === 'touch' ? null : { t2: t, p2: price };
           draw();
         } else {
           const ax = timeToX(rayDraft.t1), ay = priceToY(rayDraft.p1);
@@ -776,6 +832,7 @@
           rayPreview = null;
           drawMode = null;
           setCursor('');
+          notifySelectionChange();
           onDrawModeChange?.(null);
           onRayCreateModeChange?.(false);
           notifyDrawings();
@@ -784,14 +841,16 @@
         return;
       }
       if (!navigationEnabled() || points.size >= 2) return;
-      if (points.size === 0 && !blocked && isInPlot(p)) {
-        const hit = hitTestDrawing(p);
+      if (points.size === 0 && isInPlot(p)) {
+        const isTouch = e.pointerType === 'touch';
+        const hit = hitTestDrawing(p, isTouch);
         if (hit) {
           const item = drawings[hit.index];
+          const prevSelected = selectedDrawingId;
           selectedDrawingId = item.id;
-          hoveredDrawingId = item.id;
+          hoveredDrawingId = isTouch ? null : item.id;
           drawingDrag = hit.kind === 'hline'
-            ? { pointerId: e.pointerId, index: hit.index, kind: 'hline', part: 'hline', moved: false }
+            ? { pointerId: e.pointerId, index: hit.index, kind: 'hline', part: 'hline', moved: false, isTouch, startClientX: p.x, startClientY: p.y }
             : {
               pointerId: e.pointerId,
               index: hit.index,
@@ -803,16 +862,21 @@
               origP1: item.p1,
               origBar2: timeToBarIndex(item.t2),
               origP2: item.p2,
-              moved: false
+              moved: false,
+              isTouch,
+              startClientX: p.x,
+              startClientY: p.y
             };
           canvas.setPointerCapture(e.pointerId);
-          if (e.pointerType !== 'touch') canvas.focus?.({ preventScroll: true });
+          if (!isTouch) canvas.focus?.({ preventScroll: true });
           setCursor(hit.kind === 'hline' ? 'ns-resize' : 'grabbing');
+          if (prevSelected !== selectedDrawingId) notifySelectionChange();
           draw();
           return;
         }
         if (selectedDrawingId) {
           selectedDrawingId = null;
+          notifySelectionChange();
           draw();
         }
       }
@@ -838,20 +902,25 @@
     });
     canvas.addEventListener('pointermove', e => {
       const p = position(e);
-      const blocked = isDrawingInteractionBlocked(e);
-      if (drawMode && !blocked) {
+      if (drawMode) {
         hover = null;
-        if (drawMode === 'hline') {
-          hlinePreviewPrice = isInPlot(p) ? yToPrice(p.y) : null;
-        } else if (rayDraft && isInPlot(p)) {
-          rayPreview = { t2: xToTime(p.x), p2: yToPrice(p.y) };
+        if (e.pointerType !== 'touch') {
+          if (drawMode === 'hline') {
+            hlinePreviewPrice = isInPlot(p) ? yToPrice(p.y) : null;
+          } else if (rayDraft && isInPlot(p)) {
+            rayPreview = { t2: xToTime(p.x), p2: yToPrice(p.y) };
+          }
+          setCursor('crosshair');
+          drawOnFrame();
         }
-        setCursor('crosshair');
-        drawOnFrame();
         return;
       }
       if (drawingDrag && e.pointerId === drawingDrag.pointerId) {
         hover = null;
+        if (drawingDrag.isTouch && !drawingDrag.moved &&
+            Math.hypot(p.x - drawingDrag.startClientX, p.y - drawingDrag.startClientY) < 6) {
+          return;
+        }
         const item = drawings[drawingDrag.index];
         if (item) {
           const clamped = withinPlot(p);
@@ -881,8 +950,8 @@
         return;
       }
       hover = e.pointerType === 'touch' ? null : p;
-      if (!points.size && !blocked && navigationEnabled()) {
-        const hit = hitTestDrawing(p);
+      if (!points.size && e.pointerType !== 'touch' && navigationEnabled()) {
+        const hit = hitTestDrawing(p, false);
         const nextHoverId = hit ? hit.id : null;
         if (nextHoverId !== hoveredDrawingId) hoveredDrawingId = nextHoverId;
         setCursor(hit ? (hit.kind === 'hline' ? 'ns-resize' : hit.part === 'body' ? 'grab' : 'pointer') : '');
@@ -1007,7 +1076,9 @@
           e.preventDefault();
           return;
         } else {
+          const hadSelected = selectedDrawingId != null;
           selectedDrawingId = null;
+          if (hadSelected) notifySelectionChange();
           selected = null;
           hover = null;
           lastTap = null;
@@ -1107,7 +1178,10 @@
             return acc;
           }, [])
           : [];
-        if (selectedDrawingId && !drawings.some(d => d.id === selectedDrawingId)) selectedDrawingId = null;
+        if (selectedDrawingId && !drawings.some(d => d.id === selectedDrawingId)) {
+          selectedDrawingId = null;
+          notifySelectionChange();
+        }
         if (hoveredDrawingId && !drawings.some(d => d.id === hoveredDrawingId)) hoveredDrawingId = null;
         draw();
       },
@@ -1124,9 +1198,11 @@
       deleteSelectedRay: deleteSelectedDrawing,
       clearDrawings() {
         if (!drawings.length) return;
+        const hadSelected = selectedDrawingId != null;
         drawings = [];
         selectedDrawingId = null;
         hoveredDrawingId = null;
+        if (hadSelected) notifySelectionChange();
         notifyDrawings();
         draw();
       },
