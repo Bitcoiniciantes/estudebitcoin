@@ -633,5 +633,10 @@
     "data": "2026-12-09",
     "fluxoLiquidoUsd": 177114317.85,
     "ativosTotaisUsd": 58719278259.5304
+  },
+  {
+    "data": "2026-12-10",
+    "fluxoLiquidoUsd": -41051553.135,
+    "ativosTotaisUsd": 55758472345.14864
   }
 ]
