@@ -26803,8 +26803,14 @@ window.BI_DCA_HISTORY = [
   },
   {
     "data": "2026-12-10",
-    "precoBtcUsd": 47486.71,
-    "cotacaoUsdBrl": 5.7495,
-    "precoBtcBrl": 273024.83
+    "precoBtcUsd": 46876.63,
+    "cotacaoUsdBrl": 5.6766,
+    "precoBtcBrl": 266099.87
+  },
+  {
+    "data": "2026-12-11",
+    "precoBtcUsd": 46807.82,
+    "cotacaoUsdBrl": 5.746,
+    "precoBtcBrl": 268957.73
   }
 ];
