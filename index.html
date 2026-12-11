@@ -926,13 +926,24 @@
       #conversor .preev__live-text { display: inline; }
       #conversor .preev__inputs-row,
       #conversor .preev__restore-btc,
-      #conversor .preev__chart-wrap,
       #conversor .preev__footer {
         order: 2;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 4px;
+      }
+      #conversor .preev__chart-wrap {
+        order: 2;
+        width: 100%;
+        min-width: 0;
+        align-items: stretch;
+        justify-content: flex-start;
+      }
+      #conversor .preev__chart-wrap--v2 .preev__v2-stage {
+        width: 100%;
+        min-width: 0;
+        align-self: stretch;
       }
       #conversor .preev__tf-group {
         justify-content: center;
@@ -1072,21 +1083,92 @@
       box-sizing: border-box !important;
     }
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__chart-wrap--v2 {
+      order: 0;
+      width: 100% !important;
+      min-width: 0 !important;
+      align-items: stretch !important;
+      justify-content: flex-start !important;
+      gap: 0 !important;
       overflow: visible !important;
     }
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__chart-bar,
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__fs-picker,
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-ticker,
-    #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer {
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer .preev__tf-group,
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer .preev__footer-content--operational {
       display: none !important;
     }
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-header {
       display: flex !important;
+      width: 100%;
+      min-width: 0;
+      align-self: stretch;
+      flex: 0 0 auto;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-stage {
+      width: 100%;
+      min-width: 0;
+      align-self: stretch;
+      flex: 1 1 0;
+      min-height: 0;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-stage > canvas {
+      width: 100% !important;
+      min-width: 0;
+      flex: 1 1 0;
+      min-height: 0;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"].has-fs-rsi .preev__chart-wrap--v2 .preev__v2-stage > canvas {
+      flex: 4 1 0;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer {
+      order: 0;
+      display: flex !important;
+      flex: 0 0 auto;
+      flex-direction: row;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      min-width: 0;
+      margin-top: 0 !important;
+      padding: 4px 8px 2px;
+      border-top: 1px solid var(--grid);
+      background: var(--chart-surface);
+      box-sizing: border-box;
+      gap: 0;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer-content--visual {
+      display: inline-flex !important;
+      align-items: baseline;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 2px 6px;
+      max-width: 100%;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-topofundo,
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-topofundo-label,
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-sep,
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer-content--visual .preev__stat-item:not(.preev__v2-topofundo-pct) {
+      font-size: 11.5px;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-topofundo-label,
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-sep,
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__stat-item:not(.up):not(.down) {
+      color: var(--muted);
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__stat-item.up {
+      color: var(--up) !important;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] .preev__stat-item.down {
+      color: var(--down) !important;
     }
     #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-info {
       position: absolute;
       top: 6px;
       left: 8px;
+      max-width: calc(100% - 82px);
       z-index: 2;
       display: flex;
       flex-direction: column;
@@ -1173,6 +1255,15 @@
       #conversor .preev__container[data-fs-mode="pseudo"] .preev__mfs-header {
         height: 36px;
         min-height: 36px;
+      }
+      #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer {
+        padding: 2px 8px 0;
+      }
+      #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-topofundo,
+      #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-topofundo-label,
+      #conversor .preev__container[data-fs-mode="pseudo"] .preev__v2-sep,
+      #conversor .preev__container[data-fs-mode="pseudo"] .preev__footer-content--visual .preev__stat-item:not(.preev__v2-topofundo-pct) {
+        font-size: 11px;
       }
     }
 
@@ -3224,10 +3315,10 @@
 <script src="assets/js/risk-engine/risk-portfolio-panel.js?v=4"></script>
 <script src="assets/js/services/alertEngine.js"></script>
 <script src="assets/js/chart/dynamicSR.js?v=2"></script>
-<script defer src="assets/js/chart/converter-chart-view.js?v=25"></script>
+<script defer src="assets/js/chart/converter-chart-view.js?v=26"></script>
 <script defer src="assets/js/chart/fullscreen-rsi-pane.js?v=1"></script>
 <script defer src="assets/js/main.js?v=20260729-2"></script>
-<script defer src="assets/js/conversor.js?v=39"></script>
+<script defer src="assets/js/conversor.js?v=40"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=33"></script>
 

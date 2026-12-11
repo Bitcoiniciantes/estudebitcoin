@@ -2892,6 +2892,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     window.addEventListener('orientationchange', handleViewportResize);
     window.addEventListener('resize', handleViewportResize);
+    window.visualViewport?.addEventListener?.('resize', handleViewportResize);
     syncMfsHeaderState();
     themeToggle?.addEventListener('click', () => {
       const next = chartWrap.dataset.chartTheme === 'dark' ? 'light' : 'dark';

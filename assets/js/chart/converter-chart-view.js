@@ -126,6 +126,8 @@
     let inspectTimer = null;
     let visualPulseTimer = null;
     let pendingFrame = null;
+    let zeroSizeRetries = 0;
+    const MAX_ZERO_SIZE_RETRIES = 6;
     let nextHapticAt = 0;
     let drawings = [];
     let drawMode = null; // null | 'ray' | 'hline'
@@ -334,7 +336,14 @@
     function draw() {
       width = canvas.clientWidth;
       height = canvas.clientHeight;
-      if (!width || !height) return;
+      if (!width || !height) {
+        if (root.requestAnimationFrame && zeroSizeRetries < MAX_ZERO_SIZE_RETRIES) {
+          zeroSizeRetries++;
+          drawOnFrame();
+        }
+        return;
+      }
+      zeroSizeRetries = 0;
       const dpr = root.devicePixelRatio || 1;
       if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
         canvas.width = Math.round(width * dpr);
@@ -730,10 +739,13 @@
     function drawOnFrame() {
       if (!root.requestAnimationFrame) { draw(); return; }
       if (pendingFrame != null) return;
-      pendingFrame = root.requestAnimationFrame(() => {
+      let firedSync = false;
+      const id = root.requestAnimationFrame(() => {
+        firedSync = true;
         pendingFrame = null;
         draw();
       });
+      if (!firedSync) pendingFrame = id;
     }
     const position = e => {
       const rect = canvas.getBoundingClientRect();
@@ -1136,8 +1148,16 @@
       else return;
       e.preventDefault(); draw();
     });
-    const observer = new ResizeObserver(draw);
-    observer.observe(canvas);
+    const stageEl = panel.querySelector?.('.preev__v2-stage') || null;
+    const observer = typeof root.ResizeObserver === 'function'
+      ? new root.ResizeObserver(() => {
+        zeroSizeRetries = 0;
+        drawOnFrame();
+      })
+      : null;
+    observer?.observe(canvas);
+    if (stageEl && stageEl !== canvas) observer?.observe(stageEl);
+    if (panel && panel !== canvas && panel !== stageEl) observer?.observe(panel);
     draw();
     return {
       append(candle) { view.append(candle); draw(); },
@@ -1161,10 +1181,11 @@
           select.value = scale;
           if (scaleChanged) onScaleChange?.(scale);
         }
+        zeroSizeRetries = 0;
         draw();
       },
       draw,
-      resize() { draw(); },
+      resize() { zeroSizeRetries = 0; draw(); },
       getLogicalRange() {
         return {
           start: view.start,
@@ -1249,7 +1270,7 @@
         clearInspect();
         if (pendingFrame != null) root.cancelAnimationFrame?.(pendingFrame);
         root.removeEventListener?.('PriceAlertTriggered', protectAlertPulse);
-        observer.disconnect();
+        observer?.disconnect();
       }
     };
   }

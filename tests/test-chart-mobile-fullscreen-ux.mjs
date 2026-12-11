@@ -644,3 +644,145 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   assert.equal(mfsExit.hidden, true);
   assert.equal(backCalls, 1);
 });
+
+test('Mobile portrait, fullscreen RSI=Off e Topo-Fundo: isolamento CSS mobile + ResizeObserver + retry rAF', () => {
+  // Bug 1 & Bug 2 (CSS mobile <= 768px): .preev__chart-wrap NÃO recebe align-items: center, e .preev__v2-stage estica 100%
+  assert.doesNotMatch(
+    html,
+    /#conversor \.preev__chart-wrap,\s*#conversor \.preev__footer\s*\{\s*order:\s*2;\s*flex-direction:\s*column;\s*align-items:\s*center;/
+  );
+  assert.match(
+    html,
+    /#conversor \.preev__chart-wrap\s*\{\s*order:\s*2;\s*width:\s*100%;\s*min-width:\s*0;\s*align-items:\s*stretch;\s*justify-content:\s*flex-start;\s*\}/
+  );
+  assert.match(
+    html,
+    /#conversor \.preev__chart-wrap--v2 \.preev__v2-stage\s*\{\s*width:\s*100%;\s*min-width:\s*0;\s*align-self:\s*stretch;\s*\}/
+  );
+
+  // Bug 2 (CSS fullscreen mobile pseudo): stretch horizontal independente de .has-fs-rsi (RSI On ou Off)
+  assert.match(
+    html,
+    /#conversor \.preev__container\[data-fs-mode="pseudo"\] \.preev__chart-wrap--v2\s*\{[^}]*width:\s*100%\s*!important;[^}]*align-items:\s*stretch\s*!important;/
+  );
+  assert.match(
+    html,
+    /#conversor \.preev__container\[data-fs-mode="pseudo"\] \.preev__v2-stage\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*align-self:\s*stretch;/
+  );
+  assert.match(
+    html,
+    /#conversor \.preev__container\[data-fs-mode="pseudo"\] \.preev__v2-stage > canvas\s*\{[^}]*width:\s*100%\s*!important;[^}]*flex:\s*1 1 0;/
+  );
+
+  // Bug 3 (Topo-Fundo visível na Tela Cheia mobile sem timeframes duplicados)
+  assert.match(
+    html,
+    /#conversor \.preev__container\[data-fs-mode="pseudo"\] \.preev__footer \.preev__tf-group/
+  );
+  assert.match(
+    html,
+    /#conversor \.preev__container\[data-fs-mode="pseudo"\] \.preev__footer\s*\{[^}]*display:\s*flex\s*!important;/
+  );
+  assert.match(
+    html,
+    /#conversor \.preev__container\[data-fs-mode="pseudo"\] \.preev__footer-content--visual\s*\{[^}]*display:\s*inline-flex\s*!important;/
+  );
+
+  // Bug 1 (JS): quando o canvas nasce com clientWidth === 0 no portrait, ResizeObserver observa stage/panel + rAF desenha assim que ganha dimensão
+  const observedTargets = [];
+  let resizeCallback = null;
+  const rafQueue = [];
+  let drawCalls = 0;
+
+  const sandbox = {
+    globalThis: {},
+    ResizeObserver: class {
+      constructor(cb) { resizeCallback = cb; }
+      observe(target) { observedTargets.push(target); }
+      disconnect() {}
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '#888' }),
+    requestAnimationFrame: fn => { rafQueue.push(fn); return rafQueue.length; },
+    cancelAnimationFrame() {},
+    addEventListener() {},
+    removeEventListener() {},
+    matchMedia: () => ({ matches: true }),
+    setTimeout,
+    clearTimeout,
+    devicePixelRatio: 2
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(chartViewSrc, sandbox);
+
+  const canvas = createMockElement('canvas');
+  canvas.clientWidth = 0;
+  canvas.clientHeight = 0;
+  const origGetContext = canvas.getContext.bind(canvas);
+  canvas.getContext = () => {
+    const ctx = origGetContext();
+    return {
+      ...ctx,
+      fillRect(...args) { drawCalls++; return ctx.fillRect(...args); }
+    };
+  };
+  const stage = createMockElement('div');
+  const ohlc = createMockElement('output');
+  const status = createMockElement('span');
+  const scaleSelect = createMockElement('select');
+  scaleSelect.value = 'auto';
+  const nowBtn = createMockElement('button');
+  const panel = createMockElement('div');
+  panel.querySelector = sel => ({
+    'canvas': canvas,
+    '.preev__v2-stage': stage,
+    '[data-ohlc]': ohlc,
+    '[data-status]': status,
+    '[data-scale]': scaleSelect,
+    '[data-now]': nowBtn
+  }[sel] || null);
+
+  const candles = Array.from({ length: 20 }, (_, i) => ({
+    time: 1700000000000 + i * 86400000,
+    open: 100 + i,
+    high: 105 + i,
+    low: 95 + i,
+    close: 102 + i
+  }));
+
+  const statsEvents = [];
+  const chart = sandbox.ConverterChartView.mount(panel, {
+    kind: 'crypto',
+    candles,
+    currency: 'USDT',
+    onWindowStats(stats) { statsEvents.push(stats); }
+  });
+
+  assert.ok(observedTargets.includes(canvas), 'ResizeObserver observa o canvas');
+  assert.ok(observedTargets.includes(stage), 'ResizeObserver observa o contêiner .preev__v2-stage');
+  assert.ok(observedTargets.includes(panel), 'ResizeObserver observa o panel do gráfico');
+  assert.equal(drawCalls, 0, 'não desenha enquanto clientWidth === 0');
+  assert.ok(rafQueue.length > 0, 'agenda retry via requestAnimationFrame quando dimensões iniciais são zero');
+
+  // Simula layout finalizando no portrait (360x200) -> próximo frame desenha imediatamente e publica Topo-Fundo
+  canvas.clientWidth = 360;
+  canvas.clientHeight = 200;
+  const pending = rafQueue.shift();
+  pending();
+
+  assert.ok(drawCalls > 0, 'desenha candles imediatamente assim que clientWidth/clientHeight ficam válidos');
+  assert.equal(canvas.width, 720, 'canvas.width atualizado com devicePixelRatio');
+  assert.equal(canvas.height, 400, 'canvas.height atualizado com devicePixelRatio');
+  assert.ok(statsEvents.length >= 1 && Number.isFinite(statsEvents.at(-1)?.high), 'Topo-Fundo publicado no primeiro desenho válido');
+
+  // Simula redimensionamento via ResizeObserver (ex: sair/entrar RSI)
+  const beforeResizeDraws = drawCalls;
+  canvas.clientWidth = 390;
+  canvas.clientHeight = 640;
+  resizeCallback();
+  while (rafQueue.length) rafQueue.shift()();
+  assert.ok(drawCalls > beforeResizeDraws, 'ResizeObserver redesenha via rAF quando o contêiner muda de tamanho');
+  assert.equal(canvas.width, 780);
+  assert.equal(canvas.height, 1280);
+
+  chart.destroy();
+});
