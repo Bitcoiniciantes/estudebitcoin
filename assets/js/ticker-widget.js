@@ -10,7 +10,7 @@
     ["PAXG", "PAXGUSDT", "USD"],
     ["USDT-BRL", "USDTBRL", "BRL"],
   ];
-  var STOCKS = ["^GSPC", "^NDX", "SI=F", "HG=F", "BZ=F", "URNM", "GC=F", "USAR", "QUBT", "QBTS", "NVDA", "AMD", "GOOGL", "META", "AAPL", "SNDK", "GLW", "MSTR", "BE", "MP", "RIO", "BHP", "SPCX", "TSLA"];
+  var STOCKS = ["^GSPC", "^NDX", "SI=F", "HG=F", "BZ=F", "URNM", "GC=F", "USAR", "ANT", "QBTS", "NVDA", "AMD", "GOOGL", "META", "AAPL", "SNDK", "GLW", "MSTR", "BE", "MP", "RIO", "BHP", "SPCX", "TSLA"];
   var CRYPTO_NAMES = {
     BTC: "Bitcoin",
     ETH: "Ethereum",
@@ -28,7 +28,7 @@
     "URNM": "URÂNIO ETF",
     "SPCX": "SPACEX",
     "GLW": "CORNING",
-    "QUBT": "QUANTUM",
+    "ANT": "ANTHROPIC",
     "BZ=F": "BRENT",
     "^NDX": "NASDAQ 100",
     "NVDA": "NVIDIA",
@@ -400,6 +400,13 @@
       ' title="RSI 14 semanal' + contextLabel + ': ' + shown + ' — ' + label + '"' +
       ' aria-label="RSI ' + shown + ' — ' + label + '">' + shown + "</span>";
   }
+  // STOCKS: histórico curto (ativo recente) deixa o RSI semanal sem série
+  // suficiente. O selo mostra "—" em vez de sumir ou exibir NaN.
+  function rsiPlaceholderBadge() {
+    return '<span class="tq-rsi tq-rsi-empty" role="img"' +
+      ' title="RSI 14 semanal indisponível: histórico insuficiente"' +
+      ' aria-label="RSI semanal indisponível">—</span>';
+  }
 
   function card(quote) {
     var preMarket = activeTab === "stocks" && activeWindow === "24h" &&
@@ -445,7 +452,14 @@
       (activeTab === "b3" ? weeklyRsiLive("b3", quoteSymbol, regularRsiPrice, Date.now()) :
        (activeTab === "stocks" ? weeklyRsiLive("stocks", quoteSymbol, regularRsiPrice, Date.now()) : null));
     var rsiContext = activeTab === "crypto" ? cryptoRsiContext(quoteSymbol) : "";
-    var badge = (activeTab === "crypto" || activeTab === "b3" || activeTab === "stocks") ? rsiBadge(activeRsi, rsiContext) : '';
+    var badge = '';
+    if (activeTab === "crypto" || activeTab === "b3") {
+      badge = rsiBadge(activeRsi, rsiContext);
+    } else if (activeTab === "stocks") {
+      badge = (typeof activeRsi === "number" && Number.isFinite(activeRsi))
+        ? rsiBadge(activeRsi, "")
+        : rsiPlaceholderBadge();
+    }
     var preMarketTitle = preMarket && typeof preMarket.delayMinutes === "number" && preMarket.delayMinutes > 0
       ? 'Cotação estimada · aproximadamente ' + preMarket.delayMinutes + ' minutos de atraso'
       : 'Estimativa pelo futuro ' + (preMarket ? preMarket.future || "" : "");

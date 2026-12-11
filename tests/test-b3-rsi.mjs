@@ -644,7 +644,7 @@ describe('aba B3 no ticker', () => {
       ' aria-label="RSI 68 — Neutro">68</span>' +
       '<span class="tqPct">+55,30%</span><strong class="tqPrice">204,64</strong></div>';
     assert.ok(grid.innerHTML.includes(nvda), 'card STOCKS com RSI quando disponível');
-    assert.equal(cardSegment(grid.innerHTML, '^GSPC').includes('tq-rsi'), false, 'sem selo quando RSI ausente');
+    assert.equal(cardSegment(grid.innerHTML, '^GSPC').includes('tq-rsi-empty'), true, 'sem série suficiente mostra travessão no selo');
   });
 
   it('17. selo usa o inteiro exibido para classificar as três faixas', async () => {
@@ -975,14 +975,16 @@ describe('aba B3 no ticker', () => {
     assert.ok(segment.includes('has-rsi'));
   });
 
-  it('35. cards STOCKS sem RSI não exibem selo', async () => {
+  it('35. cards STOCKS sem RSI mostram travessão no selo', async () => {
     const { grid, clickTab } = mountTicker();
     await settle();
     clickTab('stocks');
     await settle();
     const segment = cardSegment(grid.innerHTML, '^GSPC');
-    assert.equal(segment.includes('tq-rsi'), false);
-    assert.equal(segment.includes('has-rsi'), false);
+    assert.ok(segment.includes('tq-rsi-empty'), 'selo com travessão');
+    assert.ok(segment.includes('>—</span>'), 'texto do selo é —');
+    assert.equal(segment.includes('>NaN'), false);
+    assert.equal(segment.includes('>undefined'), false);
   });
 
   it('36. STOCKS usa seus próprios valores de RSI', async () => {
