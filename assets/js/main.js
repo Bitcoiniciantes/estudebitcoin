@@ -130,7 +130,7 @@
   }
 
   // ticker fica no hero (acima da dobra) → margem maior para iniciar cedo
-  lazyWidget('btcTickerCard', 'assets/js/widgets/btc-ticker.js', 'btcTicker');
+  lazyWidget('btcTickerCard', 'assets/js/widgets/btc-ticker.js?v=1', 'btcTicker');
   lazyWidget('fng-root', 'assets/js/widgets/fear-greed.js', 'fearGreed');
   lazyWidget('volatility-root', 'assets/js/widgets/volatility.js?v=4', 'volatility');
   lazyWidget('mempool-root', 'assets/js/widgets/mempool.js', 'mempool');

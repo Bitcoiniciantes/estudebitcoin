@@ -449,13 +449,35 @@ document.addEventListener('DOMContentLoaded', () => {
     return [...byTime.values()].sort((a, b) => a.time - b.time).slice(-CRYPTO_VISUAL_LIMIT);
   }
 
+  // Market-data host (api.binance.com hangs on some networks) with a 6s
+  // timeout combined with the caller's AbortController (supersede). Uses
+  // AbortSignal.any when available; otherwise links a manual controller.
+  // A timeout rejects without aborting the caller's signal, so callers can
+  // tell "timed out/failed" (show OFFLINE) from "superseded" (stay silent).
+  const BINANCE_VISION_BASE = 'https://data-api.binance.vision/api/v3';
+  const CONVERTER_FETCH_TIMEOUT_MS = 6000;
+  function converterFetch(url, controller) {
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout && typeof AbortSignal.any === 'function') {
+      return fetch(url, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(CONVERTER_FETCH_TIMEOUT_MS)]) });
+    }
+    const linked = new AbortController();
+    const timer = setTimeout(() => linked.abort(), CONVERTER_FETCH_TIMEOUT_MS);
+    const onExternalAbort = () => linked.abort();
+    if (controller.signal.aborted) linked.abort();
+    else controller.signal.addEventListener('abort', onExternalAbort, { once: true });
+    return fetch(url, { signal: linked.signal }).finally(() => {
+      clearTimeout(timer);
+      controller.signal.removeEventListener('abort', onExternalAbort);
+    });
+  }
+
   async function extendVisualHistory(config, tf) {
     if (!visualChart || visualHistoryRequest) return;
     const request = visualHistoryRequest = new AbortController();
     const generation = selectionGeneration;
     let loaded = false;
     try {
-      const response = await fetch(`https://api.binance.com/api/v3/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${CRYPTO_VISUAL_LIMIT}`, { signal: request.signal });
+      const response = await converterFetch(`${BINANCE_VISION_BASE}/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${CRYPTO_VISUAL_LIMIT}`, request);
       if (!response.ok) return;
       const data = await response.json();
       if (request.signal.aborted || generation !== selectionGeneration || !Array.isArray(data)) return;
@@ -469,7 +491,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch {
       // The operational chart data remain available if the visual fetch fails.
     } finally {
-      if (!loaded && visualHistoryRequest === request) visualHistoryRequest = null;
+      if (visualHistoryRequest === request) visualHistoryRequest = null;
     }
   }
 
@@ -744,7 +766,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const request = tickerAbortController = new AbortController();
 
     try {
-      const res = await fetch(`https://api.binance.com/api/v3/ticker/price?symbol=${config.symbol}`, { signal: request.signal });
+      const res = await converterFetch(`${BINANCE_VISION_BASE}/ticker/price?symbol=${config.symbol}`, request);
       if (!res.ok) throw new Error(`Binance ticker HTTP ${res.status}`);
       const data = await res.json();
       if (request.signal.aborted) return;
@@ -757,7 +779,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       setLiveStatus(true);
     } catch (err) {
-      if (request.signal.aborted || err.name === 'AbortError') return;
+      if (request.signal.aborted) return; // superseded by a newer ticker request
       console.warn("Binance API error", err);
       setLiveStatus(false);
     }
@@ -777,7 +799,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const tf = timeframeParams[activeTimeframe];
     try {
-      const res = await fetch(`https://api.binance.com/api/v3/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${tf.limit}`, { signal: request.signal });
+      const res = await converterFetch(`${BINANCE_VISION_BASE}/klines?symbol=${config.symbol}&interval=${tf.interval}&limit=${tf.limit}`, request);
       const data = await res.json();
       if (request.signal.aborted) return;
       if (res.ok && Array.isArray(data) && data.length > 0) {
@@ -796,10 +818,11 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         void extendVisualHistory(config, tf);
       }
-      else console.warn('Klines response empty or invalid', { symbol: config.symbol, timeframe: activeTimeframe });
+      else { console.warn('Klines response empty or invalid', { symbol: config.symbol, timeframe: activeTimeframe }); setLiveStatus(false); }
     } catch (err) {
-      if (request.signal.aborted || err.name === 'AbortError') return;
+      if (request.signal.aborted) return; // superseded by a newer chart request
       console.error("Klines error", err);
+      setLiveStatus(false);
     }
   }
 

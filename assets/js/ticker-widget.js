@@ -139,6 +139,20 @@
   var CRYPTO_RSI_MIN_CANDLES = CRYPTO_RSI_PERIOD + 1;
   var CRYPTO_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
   var CRYPTO_WEEK_OFFSET_MS = 4 * 24 * 60 * 60 * 1000; // 1970-01-01 (quinta) → segunda 00:00 UTC
+  // Host público de mercado da Binance (o api.binance.com pendura em algumas
+  // redes). Timeout de 6s por requisição: uma resposta que nunca volta vira
+  // catch->null em vez de travar o Promise.all da grade. fetchCrypto tem
+  // guarda de voo único por período (activeWindow) para o refresh de 5s não
+  // empilhar lotes — e uma troca de período com busca em andamento não
+  // receber os dados do período anterior.
+  var CRYPTO_API_BASE = "https://data-api.binance.vision/api/v3";
+  var CRYPTO_FETCH_TIMEOUT_MS = 6000;
+  var cryptoFetchInFlight = {};
+  function cryptoFetch(url) {
+    var signal = typeof AbortSignal !== "undefined" && AbortSignal.timeout
+      ? AbortSignal.timeout(CRYPTO_FETCH_TIMEOUT_MS) : undefined;
+    return fetch(url, { cache: "no-store", signal: signal });
+  }
   var cryptoRsiMemo = {};
   var cryptoRsiSync = { pending: null, failedAt: 0 };
   CRYPTO.forEach(function (entry) {
@@ -514,9 +528,11 @@
 
   function fetchCrypto() {
     var cfg = KLINE_CFG[activeWindow];
+    var flightKey = activeWindow;
+    if (cryptoFetchInFlight[flightKey]) return cryptoFetchInFlight[flightKey];
     var jobs = CRYPTO.map(function (entry) {
       var symbol = entry[0], pair = entry[1], currency = entry[2];
-      return fetch("https://api.binance.com/api/v3/klines?symbol=" + pair + "&interval=" + cfg.interval + "&limit=" + cfg.limit, { cache: "no-store" })
+      return cryptoFetch(CRYPTO_API_BASE + "/klines?symbol=" + pair + "&interval=" + cfg.interval + "&limit=" + cfg.limit)
         .then(function (response) { return response.ok ? response.json() : null; })
         .then(function (klines) {
           if (!Array.isArray(klines) || klines.length < 2) return null;
@@ -573,7 +589,11 @@
         })
         .catch(function () { return null; });
     });
-    return Promise.all(jobs).then(function (quotes) { return quotes.filter(Boolean); });
+    var flight = Promise.all(jobs).then(function (quotes) { return quotes.filter(Boolean); })
+      .then(function (quotes) { if (cryptoFetchInFlight[flightKey] === flight) delete cryptoFetchInFlight[flightKey]; return quotes; },
+        function (err) { if (cryptoFetchInFlight[flightKey] === flight) delete cryptoFetchInFlight[flightKey]; throw err; });
+    cryptoFetchInFlight[flightKey] = flight;
+    return flight;
   }
 
   function cryptoRsiWilder(closes, period) {
@@ -683,7 +703,7 @@
     var pair = entry[1];
     var record = cryptoRsiMemo[symbol];
     if (record.pending) return record.pending;
-    var request = fetch("https://api.binance.com/api/v3/klines?symbol=" + pair + "&interval=1w&limit=" + CRYPTO_RSI_LIMIT, { cache: "no-store" })
+    var request = cryptoFetch(CRYPTO_API_BASE + "/klines?symbol=" + pair + "&interval=1w&limit=" + CRYPTO_RSI_LIMIT)
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (rows) {
         var closes = closedCryptoWeeklyCloses(rows, serverTime);
@@ -725,7 +745,7 @@
     if (cryptoRsiSync.pending) return cryptoRsiSync.pending;
     if (cryptoRsiSync.failedAt && now - cryptoRsiSync.failedAt < CRYPTO_RSI_FAILURE_COOLDOWN_MS) return Promise.resolve();
 
-    cryptoRsiSync.pending = fetch("https://api.binance.com/api/v3/time", { cache: "no-store" })
+    cryptoRsiSync.pending = cryptoFetch(CRYPTO_API_BASE + "/time")
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (payload) {
         var serverTime = payload && Number(payload.serverTime);

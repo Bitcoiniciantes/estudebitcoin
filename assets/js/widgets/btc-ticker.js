@@ -228,7 +228,10 @@ window.BIWidgets.btcTicker = function initBtcTicker() {
   }
 
   canvas.width = canvas.offsetWidth;
-  fetchChartData().then(connect);
+  // WS (preços ao vivo) e klines (mini-gráfico) em paralelo: um klines lento
+  // ou travado não pode mais atrasar os preços.
+  connect();
+  fetchChartData();
   fetchMSTR();
   setInterval(fetchMSTR, 60000);
   window.addEventListener('resize', drawChart);
