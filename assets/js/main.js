@@ -140,7 +140,8 @@
   lazyWidget('halving-root', 'assets/js/widgets/halving.js?v=7', 'halving');
   lazyWidget('widget-etf-sosovalue', 'assets/js/widgets/etf.js?v=2', 'etfWidget');
   lazyWidget('costbasis-root', 'assets/js/widgets/costbasis.js?v=9', 'costBasis');
-  lazyWidget('nupl-root', 'assets/js/widgets/nupl.js?v=7', 'nupl');
+  lazyWidget('nupl-root', 'assets/js/widgets/nupl.js?v=8', 'nupl');
+  lazyWidget('cycle-psychology-root', 'assets/js/widgets/cycle-psychology.js?v=8', 'cyclePsychology');
   lazyWidget('strategy-root', 'assets/js/widgets/strategy.js?v=15', 'strategyTreasury');
 })();
 

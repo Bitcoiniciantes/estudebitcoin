@@ -32,7 +32,12 @@ window.BIWidgets.nupl = async function () {
       </p>
     </div>`;
 
-  var zones = [
+  if (!window.BI_NUPL_ZONES && window.BI && BI.loadScript) {
+    try {
+      await BI.loadScript('assets/js/nupl-zones.js?v=1');
+    } catch (error) { /* sem o módulo, a classificação cai no fallback abaixo */ }
+  }
+  var zones = (window.BI_NUPL_ZONES && window.BI_NUPL_ZONES.zones) || [
     { key: 'euphoria', label: 'Euforia/Ganância', color: '#45a9f3' },
     { key: 'belief', label: 'Crença/Negação', color: '#48d7aa' },
     { key: 'optimism', label: 'Otimismo', color: '#f2a33b' },
@@ -285,6 +290,11 @@ window.BIWidgets.nupl = async function () {
   }
 
   function activeZoneAt(index) {
+    // Classificação única (mesma função do card de ciclo).
+    if (window.BI_NUPL_ZONES) {
+      var zone = window.BI_NUPL_ZONES.zoneAt(payload, index);
+      return zone ? zone.key : null;
+    }
     // Plotly draws later traces over earlier ones; reverse priority matches the source.
     for (var i = zones.length - 1; i >= 0; i -= 1) {
       if (Number.isFinite(payload[zones[i].key][index])) return zones[i].key;
