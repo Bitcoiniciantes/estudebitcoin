@@ -52,6 +52,11 @@
   var fmtUSDCents = function (n) { return "US$ " + nfDecimals.format(n); };
   var fmtRatio = function (n) { return nfTwo.format(n) + "x"; };
   var fmtPct = function (n) { return nfOne.format(n) + "%"; };
+  var fmtSignedPct = function (n) {
+    var rounded = Math.round(n * 10) / 10;
+    if (rounded === 0) return "0,0%";
+    return (rounded > 0 ? "+" : "-") + fmtPct(Math.abs(rounded));
+  };
   var fmtTime = function (date) { return timeFormatter.format(date); };
   var fmtDateTime = function (date) { return dateTimeFormatter.format(date); };
   var fmtDateBR = function (iso) { return iso.split("-").reverse().join("/"); };
@@ -192,7 +197,7 @@
     var icons = { red: "#i-down", amber: "#i-down", blue: "#i-up", neutral: "#i-info" };
     $("verdict-icon").setAttribute("href", icons[verdict.dataset.state]);
   }
-  function appendBar(list, label, ratio, amount, color, isTrend) {
+  function appendBar(list, label, ratio, amount, color, isTrend, deltaPct) {
     var row = node("div", "bar-row");
     row.setAttribute("data-bar", color);
     var name = node("div", "bar-label");
@@ -201,12 +206,20 @@
     var track = node("div", "bar-track");
     track.setAttribute("role", "img");
     var percent = ratio * 100;
-    track.setAttribute("aria-label", label + ", " + fmtRatio(ratio) + " da tendência, " + fmtUSD(amount) + ", " + fmtPct(percent));
+    var hasDelta = typeof deltaPct === "number" && Number.isFinite(deltaPct);
+    var deltaText = hasDelta ? fmtSignedPct(deltaPct) : "";
+    track.setAttribute(
+      "aria-label",
+      label + ", " + fmtRatio(ratio) + " da tendência, " + fmtUSD(amount) +
+      (hasDelta ? ", preço atual " + deltaText + " em relação a este equivalente" : "") +
+      ", " + fmtPct(percent)
+    );
     var fill = node("div", "bar-fill " + color);
     var visiblePercent = Math.min(100, Math.max(0, percent));
     fill.style.width = "0%";
     requestAnimationFrame(function () { if (fill.isConnected) fill.style.width = visiblePercent + "%"; });
-    if (percent >= 12) {
+    var insideThreshold = root.clientWidth && root.clientWidth < 520 ? 28 : 14;
+    if (percent >= insideThreshold) {
       fill.appendChild(node("span", "bar-percent", fmtPct(percent)));
     } else {
       var out = node("span", "bar-percent outside", fmtPct(percent));
@@ -214,7 +227,14 @@
       track.appendChild(out);
     }
     track.appendChild(fill);
-    row.append(name, track, node("div", "bar-value", fmtUSD(amount)));
+    var valueEl = node("div", "bar-value");
+    valueEl.appendChild(document.createTextNode(fmtUSD(amount)));
+    if (hasDelta) {
+      var roundedDelta = Math.round(deltaPct * 10) / 10;
+      var deltaCls = "bar-delta " + (roundedDelta > 0 ? "is-above" : roundedDelta < 0 ? "is-below" : "is-even");
+      valueEl.appendChild(node("span", deltaCls, deltaText));
+    }
+    row.append(name, track, valueEl);
     list.appendChild(row);
   }
   function renderBars(snapshot) {
@@ -230,7 +250,8 @@
       var label = e.type === "referencia"
         ? "Sua data " + fmtDateBR(e.point.date) + " em valores de hoje"
         : e.name + " em valores de hoje";
-      appendBar(list, label, e.ratio, e.equivalent, e.color);
+      var deltaPct = e.equivalent > 0 ? (state.price / e.equivalent - 1) * 100 : null;
+      appendBar(list, label, e.ratio, e.equivalent, e.color, false, deltaPct);
     }
   }
   function renderPrices(snapshot) {
@@ -267,6 +288,34 @@
         parts.push({ text: " Esse nível está acima ou no mesmo nível das razões dos fundos da " + listRatio(above) + "." });
       } else {
         parts.push({ text: " Esse nível está abaixo da razão da " + listRatio(below) + ", mas acima ou no mesmo nível da razão da " + listRatio(above) + "." });
+      }
+    }
+    var ftx = null;
+    for (var f = 0; f < snapshot.ordered.length; f++) {
+      if (snapshot.ordered[f].id === "ftx") { ftx = snapshot.ordered[f]; break; }
+    }
+    if (ftx && ftx.equivalent > 0) {
+      var y = ftx.point.price;
+      var x = y * (state.price / ftx.equivalent);
+      var roundedFtxDelta = Math.round((state.price / ftx.equivalent - 1) * 1000) / 10;
+      if (roundedFtxDelta > 0) {
+        parts.push(
+          { text: " Em escala da época, é como o BTC a " },
+          { text: fmtUSD(x), bold: true },
+          { text: " — acima do fundo da FTX (" + fmtUSD(y) + ")." }
+        );
+      } else if (roundedFtxDelta < 0) {
+        parts.push(
+          { text: " Em escala da época, é como o BTC a " },
+          { text: fmtUSD(x), bold: true },
+          { text: " no fundo da FTX (" + fmtUSD(y) + ")." }
+        );
+      } else {
+        parts.push(
+          { text: " Em escala da época, é como o BTC a " },
+          { text: fmtUSD(x), bold: true },
+          { text: ", no mesmo nível do fundo da FTX (" + fmtUSD(y) + ")." }
+        );
       }
     }
     fillParts(target, parts);
@@ -432,6 +481,10 @@
     check("Fechamento FTX", approx(eventsClose[1].equivalent, 69300));
     check("Mínima COVID", approx(eventsLow[0].equivalent, 58700));
     check("Mínima FTX", approx(eventsLow[1].equivalent, 68000));
+    check("Delta assinado negativo", fmtSignedPct(-32.94) === "-32,9%");
+    check("Delta assinado positivo", fmtSignedPct(12.34) === "+12,3%");
+    check("Delta assinado zero", fmtSignedPct(-0.01) === "0,0%");
+    check("Escala FTX fechamento a 63000", approx(eventsClose[1].point.price * (63000 / eventsClose[1].equivalent), 14350));
     check("Fechamento vermelho", compareVerdict(63000, eventsClose.slice(0, 2)) === "red");
     check("Mínima âmbar", compareVerdict(63000, eventsLow.slice(0, 2)) === "amber");
     check("Sem fundos neutro", compareVerdict(63000, []) === "neutral");

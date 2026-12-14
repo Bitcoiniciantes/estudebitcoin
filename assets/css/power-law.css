@@ -402,7 +402,7 @@
 
 #power-law-card .bar-row {
   display: grid;
-  grid-template-columns: minmax(245px, 29%) minmax(0, 1fr) 124px;
+  grid-template-columns: minmax(245px, 29%) minmax(0, 1fr) 172px;
   gap: 16px;
   align-items: center;
   min-width: 0;
@@ -459,6 +459,15 @@
   color: var(--pl-btc-price);
   font-weight: 700;
 }
+#power-law-card .bar-delta {
+  margin-left: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#power-law-card .bar-delta.is-below { color: var(--pl-verdict-red); }
+#power-law-card .bar-delta.is-above { color: var(--pl-live); }
+#power-law-card .bar-delta.is-even { color: var(--pl-muted); }
 
 #power-law-card .used-prices {
   display: flex;
@@ -658,7 +667,7 @@
   #power-law-card .controls > section + section,
   #power-law-card .bottom > section + section { padding-left: 20px; }
   #power-law-card .chip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #power-law-card .bar-row { grid-template-columns: minmax(200px, 30%) minmax(0, 1fr) 115px; gap: 10px; }
+  #power-law-card .bar-row { grid-template-columns: minmax(200px, 30%) minmax(0, 1fr) 164px; gap: 10px; }
 }
 
 @media (min-width: 640px) and (max-width: 899px) {
@@ -672,7 +681,7 @@
   #power-law-card .chip-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #power-law-card .date-fields { flex-wrap: nowrap; }
   #power-law-card .date-fields .add-button { flex: 0 0 auto; }
-  #power-law-card .bar-row { grid-template-columns: 225px minmax(0, 1fr) 110px; }
+  #power-law-card .bar-row { grid-template-columns: 215px minmax(0, 1fr) 158px; }
 }
 
 @media (max-width: 639px) {
@@ -702,10 +711,13 @@
   #power-law-card .verdict-mark .svg-icon { width: 23px; height: 23px; }
   #power-law-card .verdict h2 { font-size: 17px; }
   #power-law-card .verdict p { font-size: 13px; }
-  #power-law-card .bar-row { grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; margin-bottom: 4px; }
+  #power-law-card .bar-row { grid-template-columns: minmax(0, 1fr) 132px; gap: 5px 8px; margin-bottom: 4px; }
   #power-law-card .bar-label { grid-column: 1 / -1; font-size: 14px; }
   #power-law-card .bar-track { grid-column: 1; height: 22px; }
-  #power-law-card .bar-value { grid-column: 2; font-size: 13px; }
+  #power-law-card .bar-fill { padding-right: 6px; }
+  #power-law-card .bar-percent { font-size: 12px; }
+  #power-law-card .bar-value { grid-column: 2; font-size: 12.5px; }
+  #power-law-card .bar-delta { margin-left: 4px; font-size: 11px; }
   #power-law-card .bar-list { gap: 9px; }
   #power-law-card .info-block { padding: 9px 10px; gap: 9px; }
   #power-law-card .info-mark { flex-basis: 35px; width: 35px; height: 35px; }
