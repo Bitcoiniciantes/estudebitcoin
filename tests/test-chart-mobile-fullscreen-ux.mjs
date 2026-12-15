@@ -154,6 +154,19 @@ test('HTML e CSS atendem todos os requisitos estruturais e visuais da auditoria'
   assert.match(html, /#conversor \.preev__container\[data-fs-mode="pseudo"\]/);
   assert.doesNotMatch(html, /is-mobile-chart-fs/);
 
+  // Setas ‹ › no rodapé somente em tela cheia, ao lado de Fundo-Topo/Topo-Fundo
+  assert.match(html, /<div class="preev__footer-fs-nav"[^>]*>[\s\S]*?<button id="preev-fs-footer-prev"[^>]*aria-label="Ativo anterior"[^>]*title="Ativo anterior"[^>]*>&#8249;<\/button>[\s\S]*?<button id="preev-fs-footer-next"[^>]*aria-label="Próximo ativo"[^>]*title="Próximo ativo"[^>]*>&#8250;<\/button>/);
+  assert.match(html, /\.preev__footer-fs-nav\s*\{\s*display:\s*none;[^}]*margin-left:\s*16px;/);
+  assert.match(html, /\.preev__container:is\([^)]*\[data-fs-mode="pseudo"\]\)\s+\.preev__footer-fs-nav\s*\{\s*display:\s*inline-flex;/);
+  assert.match(html, /\.preev__container:is\([^)]*\[data-fs-mode="native"\]\)\s+\.preev__footer-content--visual\s*\{[^}]*font-variant-numeric:\s*tabular-nums;[^}]*white-space:\s*nowrap;[^}]*justify-content:\s*center;[^}]*width:\s*420px;[^}]*flex:\s*0 0 420px;/);
+  assert.match(html, /\.preev__container:is\([^)]*\[data-fs-mode="native"\]\)\s+\.preev__tf-btn\s*\{[^}]*font-size:\s*14\.4px;/);
+  assert.match(html, /\.preev__container\[data-fs-mode="pseudo"\]\s+\.preev__footer-content--visual\s*\{[^}]*flex-wrap:\s*wrap;[^}]*width:\s*auto;[^}]*max-width:\s*100%;[^}]*font-size:\s*120%;/);
+  assert.match(html, /\.preev__fs-footer-btn\s*\{[^}]*min-width:\s*54px;/);
+  assert.match(html, /@media \(max-width:\s*768px\)\s*\{[\s\S]*?\.preev__fs-footer-btn\s*\{\s*min-width:\s*44px;\s*\}/);
+  assert.match(html, /assets\/js\/conversor\.js\?v=42/);
+  assert.match(conversorSrc, /getElementById\('preev-fs-footer-prev'\)/);
+  assert.match(conversorSrc, /getElementById\('preev-fs-footer-next'\)/);
+
   // Regra de paisagem NÃO ativa mfs-header fora do fullscreen
   const landscapeBlocks = html.match(/@media\s*\(orientation:\s*landscape\)[\s\S]*?\}\s*\}/g) || [];
   assert.ok(landscapeBlocks.length >= 1);
@@ -296,6 +309,8 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   const mfsChange24h = make('span', 'preev-mfs-change24h');
   make('button', 'preev-fs-prev');
   make('button', 'preev-fs-next');
+  const fsFooterPrev = make('button', 'preev-fs-footer-prev');
+  const fsFooterNext = make('button', 'preev-fs-footer-next');
   const mfsPrev = make('button', 'preev-mfs-prev');
   const mfsNext = make('button', 'preev-mfs-next');
   const fsPopover = make('div', 'preev-fs-popover'); fsPopover.hidden = true;
@@ -561,6 +576,14 @@ test('conversor.js: data-fs-mode, pushState/popstate, Ajustes (Tema/Escala/S-R/R
   assert.equal(mfsChange24h.textContent, '+3,02%');
 
   mfsPrev.click(); // BTC -> loop reverso para SOL
+  assert.equal(currentSym, 'SOL');
+
+  // Setas do rodapé (somente tela cheia) usam a mesma navegação e não abrem a grade
+  const loadedBeforeFooterNav = loadedAssets.length;
+  fsFooterNext.click(); // SOL -> loop para BTC
+  assert.equal(currentSym, 'BTC');
+  assert.equal(loadedAssets.length, loadedBeforeFooterNav + 1);
+  fsFooterPrev.click(); // BTC -> loop reverso para SOL
   assert.equal(currentSym, 'SOL');
 
   // Tick ao vivo atualiza imediatamente o % abaixo do H/L

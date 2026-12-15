@@ -2065,6 +2065,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const mfsChange24hEl = document.getElementById('preev-mfs-change24h');
     const fsPrevBtn = document.getElementById('preev-fs-prev');
     const fsNextBtn = document.getElementById('preev-fs-next');
+    const fsFooterPrevBtn = document.getElementById('preev-fs-footer-prev');
+    const fsFooterNextBtn = document.getElementById('preev-fs-footer-next');
     const mfsPrevBtn = document.getElementById('preev-mfs-prev');
     const mfsNextBtn = document.getElementById('preev-mfs-next');
     const fsPopover = document.getElementById('preev-fs-popover');
@@ -2374,6 +2376,20 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     fsPrevBtn?.addEventListener('click', () => stepFullscreenAsset(-1));
     fsNextBtn?.addEventListener('click', () => stepFullscreenAsset(1));
+    [fsFooterPrevBtn, fsFooterNextBtn].forEach(btn => {
+      if (!btn) return;
+      ['pointerdown', 'mousedown', 'touchstart'].forEach(evt =>
+        btn.addEventListener(evt, e => e.stopPropagation())
+      );
+    });
+    fsFooterPrevBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      stepFullscreenAsset(-1);
+    });
+    fsFooterNextBtn?.addEventListener('click', e => {
+      e.stopPropagation();
+      stepFullscreenAsset(1);
+    });
     [mfsPrevBtn, mfsNextBtn].forEach(btn => {
       if (!btn) return;
       ['pointerdown', 'mousedown', 'touchstart'].forEach(evt =>
