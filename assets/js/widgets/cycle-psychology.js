@@ -90,11 +90,7 @@ window.BIWidgets.cyclePsychology = async function () {
 
   // NUPL → X na curva. Âncoras no meio de cada subfaixa, apontando para o
   // ponto da fase correspondente em PHASES (interpolação linear contínua).
-  var FALL_X = [
-    { v: 0.95,   x: 0.700 }, { v: 0.80,  x: 0.712 }, { v: 0.625, x: 0.752 },
-    { v: 0.40,   x: 0.792 }, { v: 0.225, x: 0.828 }, { v: 0.075, x: 0.862 },
-    { v: -0.10,  x: 0.892 }, { v: -0.40, x: 0.925 }, { v: -0.80, x: 0.932 }
-  ];
+  // (Na queda o marcador usa o próprio ponto da subfase — ver resolvePhase.)
   var RISE_X = [
     { v: 0.92,  x: 0.660 }, { v: 0.80,  x: 0.540 }, { v: 0.625, x: 0.400 },
     { v: 0.375, x: 0.255 }, { v: 0.125, x: 0.135 }, { v: -0.20, x: 0.055 }
@@ -190,14 +186,6 @@ window.BIWidgets.cyclePsychology = async function () {
             '<span class="cp-kicker">Ciclo de mercado</span>' +
             '<h3 class="cp-title">Psicologia de Ciclo <span aria-hidden="true">×</span> Mercado Real</h3>' +
           '</div>' +
-          '<div class="cp-head-right">' +
-            '<span class="cp-live" data-state="offline">' +
-              '<i class="cp-live-dot"></i><span class="cp-live-value">—</span>' +
-              '<small class="cp-live-label">conectando</small>' +
-            '</span>' +
-            '<span class="cp-nupl-pill">NUPL <b class="cp-nupl-value">—</b>' +
-              '<small class="cp-nupl-date">—</small></span>' +
-          '</div>' +
         '</div>' +
         '<div class="cp-controls">' +
           '<div class="cp-segment" role="group" aria-label="Recorte do gráfico">' +
@@ -207,7 +195,7 @@ window.BIWidgets.cyclePsychology = async function () {
             '<button type="button" data-range="4">4 anos</button>' +
           '</div>' +
           '<div class="cp-legend">' +
-            '<span><i class="is-ref"></i>Curva de referência</span>' +
+            '<span class="cp-legend-ref"><i class="is-ref"></i>Curva de referência</span>' +
             '<span><i class="is-market"></i>BTC real</span>' +
           '</div>' +
         '</div>' +
@@ -241,26 +229,30 @@ window.BIWidgets.cyclePsychology = async function () {
     els.stageNote = root.querySelector('.cp-stage-note');
     els.tooltip = root.querySelector('.cp-tooltip');
     els.segment = root.querySelector('.cp-segment');
-    els.live = root.querySelector('.cp-live');
-    els.liveValue = root.querySelector('.cp-live-value');
-    els.liveLabel = root.querySelector('.cp-live-label');
-    els.nuplPill = root.querySelector('.cp-nupl-pill');
-    els.nuplValue = root.querySelector('.cp-nupl-value');
-    els.nuplDate = root.querySelector('.cp-nupl-date');
     els.note = root.querySelector('.cp-note');
     els.sources = root.querySelector('.cp-sources');
     els.refCtx = els.refCanvas.getContext('2d');
     els.marketCtx = els.marketCanvas.getContext('2d');
   }
 
+  // Recortes de 2/3/4 anos: escondem o painel da curva de referência (o preço
+  // ocupa o palco inteiro) e o item correspondente na legenda.
+  function applyRangeLayout() {
+    var card = root.querySelector('.cp-card');
+    if (card) card.classList.toggle('is-range-window', range !== 'auto');
+  }
+
   function bindControls() {
+    applyRangeLayout();
     Array.prototype.forEach.call(els.segment.querySelectorAll('button'), function (btn) {
       btn.addEventListener('click', function () {
         range = btn.dataset.range;
         Array.prototype.forEach.call(els.segment.querySelectorAll('button'), function (b) {
           b.classList.toggle('is-active', b === btn);
         });
+        applyRangeLayout();
         rebuildWindow();
+        measure();
         drawReference();
         drawMarket(performance.now());
         hideTooltip();
@@ -548,7 +540,9 @@ window.BIWidgets.cyclePsychology = async function () {
         special = 'distribution';
       } else {
         phase = phaseByKey(firstStep(FALL_STEPS, nupl).key);
-        x = mapX(FALL_X, nupl);
+        // Coerência marcador × ponto: na contração o marcador fica no ponto
+        // da subfase (ex.: Anger), sem derivar para o ponto seguinte.
+        x = phase.x;
       }
       x = clamp(x, PLOT.xPeak + 0.02, PLOT.xEnd);
     } else {
@@ -670,11 +664,18 @@ window.BIWidgets.cyclePsychology = async function () {
     els.stageNote.classList.toggle('is-visible', !!show);
   }
 
-  function setLiveBadge(state, price) {
+  function liveLabelText(state) {
+    return state === 'live' ? 'ao vivo' : (state === 'poll' ? 'polling 15s' : 'offline');
+  }
+
+  function setLiveBadge(state) {
     liveState = state;
-    els.live.dataset.state = state;
-    els.liveLabel.textContent = state === 'live' ? 'ao vivo' : (state === 'poll' ? 'polling 15s' : 'offline');
-    if (price !== null && price !== undefined) els.liveValue.textContent = fmtUsd(price);
+    // Indicador fica na faixa "Você está aqui", junto do preço.
+    var chip = els.callout ? els.callout.querySelector('.cp-live-chip') : null;
+    if (!chip) return;
+    chip.dataset.state = state;
+    var label = chip.querySelector('.cp-live-label');
+    if (label) label.textContent = liveLabelText(state);
   }
 
   function renderCallout() {
@@ -693,18 +694,21 @@ window.BIWidgets.cyclePsychology = async function () {
       : '';
 
     els.callout.style.setProperty('--cp-accent', phaseNow.band.color);
-    els.nuplValue.style.color = phaseNow.band.color;
     els.callout.innerHTML =
       '<div class="cp-callout-main">' +
         '<span class="cp-callout-eyebrow">Você está aqui</span>' +
         '<strong class="cp-callout-band">' + bandTitle + '</strong>' +
         '<span class="cp-callout-sub">' + subphase + '</span>' +
-        '<span class="cp-callout-date">' + fmtDate(cycle.lastDate) + '</span>' +
+        '<span class="cp-callout-date">NUPL até ' + fmtDate(cycle.lastDate) + '</span>' +
       '</div>' +
       '<div class="cp-callout-grid">' +
-        '<div><small>NUPL</small><b>' + fmtPct2(cycle.lastNupl) + '</b></div>' +
-        '<div><small>BTC</small><b>' + fmtUsd(price) + '</b></div>' +
-        '<div><small>Drawdown ATH</small><b>' + fmtPct1(drawdown) + '</b></div>' +
+        '<div><small>NUPL</small><b' + (cycle.lastNupl < 0 ? ' class="is-neg"' : '') + '>' + fmtPct2(cycle.lastNupl) + '</b></div>' +
+        '<div><small>BTC</small><b class="cp-val-btc">' + fmtUsd(price) + '</b>' +
+          '<span class="cp-live-chip" data-state="' + liveState + '">' +
+            '<i class="cp-live-dot"></i>' +
+            '<span class="cp-live-label">' + liveLabelText(liveState) + '</span>' +
+          '</span></div>' +
+        '<div><small>Drawdown ATH</small><b' + (drawdown < 0 ? ' class="is-neg"' : '') + '>' + fmtPct1(drawdown) + '</b></div>' +
       '</div>' + warn;
     els.callout.classList.add('is-visible');
   }
@@ -733,9 +737,6 @@ window.BIWidgets.cyclePsychology = async function () {
 
   function updateSummary() {
     computeStaleness();
-    els.nuplValue.textContent = cycle ? fmtPct2(cycle.lastNupl) : '—';
-    els.nuplDate.textContent = cycle ? 'até ' + fmtDateShort(cycle.lastDate) : 'sem dados';
-    els.nuplPill.classList.toggle('is-warn', !hasPosition || staleDays > STALE_WARN_DAYS);
 
     if (!hasPosition) {
       els.callout.classList.remove('is-visible');
@@ -805,7 +806,13 @@ window.BIWidgets.cyclePsychology = async function () {
     for (var i = 0; i < windowRows.length; i += 1) {
       var d = dateToUtc(windowRows[i].date);
       var nx;
-      if (!contracting) {
+      if (range !== 'auto') {
+        // Recortes de 2/3/4 anos: escala temporal linear de ponta a ponta
+        // (o ATH não é fixado em xPeak; marcador, rótulo e tooltip seguem
+        // a mesma escala).
+        var tl = (d - startD) / Math.max(1, lastD - startD);
+        nx = clamp(tl, 0, 1);
+      } else if (!contracting) {
         var t = (d - startD) / Math.max(1, lastD - startD);
         nx = PLOT.xStart + clamp(t, 0, 1) * (xCurrent - PLOT.xStart);
       } else if (d <= athD) {
@@ -832,18 +839,23 @@ window.BIWidgets.cyclePsychology = async function () {
     dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     var compact = stageW < 720;
     var padLeft = compact ? 44 : 54;
-    var padRight = compact ? 22 : 92;
+    // Recortes não têm a curva de referência ao lado: menos margem à direita.
+    var padRight = range !== 'auto' ? (compact ? 22 : 28) : (compact ? 22 : 92);
+    // Largura base: com a curva visível, o painel dela; escondida (recortes),
+    // o painel do preço ocupa a largura toda do palco.
+    var curveW = curveRect.width > 0 ? curveRect.width : 0;
+    var baseW = Math.max(240, Math.round(curveW > 0 ? curveW : priceRect.width));
 
     // Painel da curva (cima): 55% da altura, área de desenho própria.
-    refSize.w = Math.max(240, Math.round(curveRect.width));
-    refSize.h = Math.max(140, Math.round(curveRect.height));
+    refSize.w = curveW > 0 ? Math.max(240, Math.round(curveW)) : baseW;
+    refSize.h = curveRect.height > 0 ? Math.max(140, Math.round(curveRect.height)) : 140;
     plotRef.x = padLeft;
-    plotRef.w = Math.max(120, refSize.w - padLeft - padRight);
+    plotRef.w = Math.max(120, baseW - padLeft - padRight);
     plotRef.y = compact ? 18 : 20;
     plotRef.h = Math.max(80, refSize.h - plotRef.y - (compact ? 14 : 10));
 
     // Painel do preço (baixo): mesmo X, eixo Y próprio.
-    priceSize.w = Math.max(240, Math.round(priceRect.width));
+    priceSize.w = Math.max(240, Math.round(priceRect.width || baseW));
     priceSize.h = Math.max(90, Math.round(priceRect.height));
     plot.x = padLeft;
     plot.w = plotRef.w;
@@ -906,10 +918,19 @@ window.BIWidgets.cyclePsychology = async function () {
     });
   }
 
+  // X do marcador na curva. Null sem posição válida ou nos recortes
+  // (2/3/4 anos): nesses casos o marcador e os rótulos de fase são omitidos.
+  function curveMarkerX() {
+    if (!phaseNow || !hasPosition || range !== 'auto') return null;
+    return plotRef.x + xCurrent * plotRef.w;
+  }
+
   function drawReference() {
     var ctx = els.refCtx;
     if (!ctx) return;
     ctx.clearRect(0, 0, refSize.w, refSize.h);
+    // Recortes de 2/3/4 anos: painel da curva fica oculto.
+    if (range !== 'auto') return;
     if (!plotRef.w) return;
 
     // Grade horizontal sutil.
@@ -926,6 +947,9 @@ window.BIWidgets.cyclePsychology = async function () {
     ctx.restore();
 
     var pts = curveScreenPoints();
+    var markerX = curveMarkerX();
+    var hasFuture = markerX !== null &&
+      markerX > plotRef.x + 1 && markerX < plotRef.x + plotRef.w - 1;
 
     // Área sob a curva.
     ctx.save();
@@ -941,7 +965,8 @@ window.BIWidgets.cyclePsychology = async function () {
     ctx.fill();
     ctx.restore();
 
-    // Curva com gradiente e baixa opacidade.
+    // Curva com gradiente e baixa opacidade. O trecho depois do marcador
+    // ("futuro" do ciclo) é tracejado e apagado.
     var grad = ctx.createLinearGradient(pts[0].x, 0, pts[pts.length - 1].x, 0);
     grad.addColorStop(0, '#5b8fb9');
     grad.addColorStop(0.24, '#3f9a86');
@@ -951,27 +976,53 @@ window.BIWidgets.cyclePsychology = async function () {
     grad.addColorStop(0.78, '#b06a8e');
     grad.addColorStop(1, '#7b6ba8');
 
-    ctx.save();
-    ctx.beginPath();
-    traceSmooth(ctx, pts);
-    ctx.globalAlpha = 0.46;
-    ctx.strokeStyle = grad;
-    ctx.lineWidth = 2;
-    ctx.lineJoin = 'round';
-    ctx.shadowColor = 'rgba(148,163,184,.28)';
-    ctx.shadowBlur = 14;
-    ctx.stroke();
-    ctx.restore();
+    function strokeCurve(dashed) {
+      ctx.save();
+      ctx.beginPath();
+      traceSmooth(ctx, pts);
+      ctx.strokeStyle = grad;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      if (dashed) {
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([3, 5]);
+      } else {
+        ctx.globalAlpha = 0.46;
+        ctx.lineWidth = 2;
+        ctx.shadowColor = 'rgba(148,163,184,.28)';
+        ctx.shadowBlur = 14;
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
-    // Pontos das fases.
-    ctx.save();
-    ctx.fillStyle = 'rgba(226,232,240,.30)';
+    function clippedStroke(x0, x1, dashed) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0, plotRef.y - 24, Math.max(0, x1 - x0), plotRef.h + 48);
+      ctx.clip();
+      strokeCurve(dashed);
+      ctx.restore();
+    }
+
+    if (hasFuture) {
+      clippedStroke(plotRef.x - 4, markerX, false);
+      clippedStroke(markerX, plotRef.x + plotRef.w + 4, true);
+    } else {
+      strokeCurve(false);
+    }
+
+    // Pontos das fases (o futuro fica apagado).
     for (var i = 0; i < pts.length; i += 1) {
+      var future = hasFuture && pts[i].x > markerX + 0.5;
+      ctx.save();
+      ctx.fillStyle = future ? 'rgba(226,232,240,.12)' : 'rgba(226,232,240,.30)';
       ctx.beginPath();
       ctx.arc(pts[i].x, pts[i].y, 2.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
     }
-    ctx.restore();
 
     drawPhaseLabels(ctx);
     drawCurveMarker(ctx);
@@ -996,12 +1047,12 @@ window.BIWidgets.cyclePsychology = async function () {
 
   // Marcador "VOCÊ ESTÁ AQUI" — exclusivo da curva psicológica.
   function drawCurveMarker(ctx) {
-    if (!phaseNow || !hasPosition) return;
+    if (!phaseNow || !hasPosition || range !== 'auto') return;
     var mx = plotRef.x + xCurrent * plotRef.w;
     var my = plotRef.y + (1 - curveYAtX(xCurrent)) * plotRef.h;
     var accent = phaseNow.band.color;
     var pulse = reduceMotion ? 0.35 : (0.5 + 0.5 * Math.sin(performance.now() / 620));
-    var label = 'VOCÊ ESTÁ AQUI · ' + phaseNow.phase.en.toUpperCase();
+    var label = 'VOCÊ ESTÁ AQUI';
 
     // Halo.
     ctx.save();
@@ -1280,6 +1331,11 @@ window.BIWidgets.cyclePsychology = async function () {
   }
 
   function drawPhaseLabels(ctx) {
+    labelBoxes = [];
+    // Recortes de 2/3/4 anos: o eixo de fases não corresponde ao tempo do
+    // preço, então os rótulos de fase são omitidos (curva, faixa e preço ficam).
+    if (range !== 'auto') return;
+
     ctx.save();
     ctx.textBaseline = 'middle';
     setLetterSpacing(ctx, '0.09em');
@@ -1290,59 +1346,70 @@ window.BIWidgets.cyclePsychology = async function () {
       ? { disbelief: 1, euphoria: 1, capitulation: 1, depression: 1, disbeliefNext: 1 }
       : null;
     var activeKey = phaseNow ? phaseNow.phase.key : null;
-    labelBoxes = [];
+    var markerX = curveMarkerX();
+    // Ciclo que não atingiu a faixa Euphoria (> 0,75): o topo vira "TOPO (ATH)".
+    var peakText = (cycle && cycle.maxNupl.v < 0.75) ? 'TOPO (ATH)' : 'EUFORIA';
 
-    function chip(text, x, y, align, color) {
+    function chip(text, x, y, align, color, dim) {
       var width = ctx.measureText(text).width;
       var left = align === 'center' ? x - width / 2 : (align === 'right' ? x - width : x);
+      left = clamp(left, plotRef.x + 2, plotRef.x + plotRef.w - width - 2);
       ctx.save();
-      ctx.fillStyle = 'rgba(4,7,11,.66)';
+      ctx.fillStyle = dim ? 'rgba(4,7,11,.34)' : 'rgba(4,7,11,.66)';
       roundRectPath(ctx, left - 4, y - 7, width + 8, 14, 7);
       ctx.fill();
       ctx.restore();
       ctx.fillStyle = color;
-      ctx.textAlign = align;
-      ctx.fillText(text, x, y);
+      ctx.textAlign = 'left';
+      ctx.fillText(text, left, y);
       labelBoxes.push({ left: left - 4, top: y - 7, right: left + width + 4, bottom: y + 7 });
     }
 
     for (var i = 0; i < PHASES.length; i += 1) {
       var p = PHASES[i];
-      // A fase atual é rotulada pelo marcador "VOCÊ ESTÁ AQUI".
-      if (p.key === activeKey) continue;
-      if (visibleKeys && !visibleKeys[p.key]) continue;
+      if (visibleKeys && !visibleKeys[p.key] && p.key !== activeKey) continue;
       // No mobile, Capitulação e Depressão ficam no mesmo canto: mostra só uma.
       if (compact && p.key === 'depression' && activeKey === 'capitulation') continue;
       var px = plotRef.x + p.x * plotRef.w;
       var py = plotRef.y + (1 - p.y) * plotRef.h;
-      var tone = 'rgba(203,213,225,.62)';
+      var future = markerX !== null && px > markerX + 0.5;
+      var tone = future ? 'rgba(203,213,225,.26)' : 'rgba(203,213,225,.62)';
       ctx.font = '700 8.5px "Instrument Sans", system-ui, sans-serif';
-      var text = p.en.toUpperCase();
+      var text = p.key === 'euphoria' ? peakText : p.en.toUpperCase();
 
-      if (compact) {
+      if (p.key === activeKey) {
+        // Fase atual: rótulo ao lado/abaixo do ponto, fora do halo do marcador.
+        // No compacto vai abaixo do ponto para liberar o espaço do balão.
+        if (compact) {
+          var below = py + 22 <= plotRef.y + plotRef.h - 4;
+          chip(text, px, below ? py + 22 : py - 22, 'center', tone, future);
+        } else if (p.side === 'fall') chip(text, px + 24, py + 1, 'left', tone, future);
+        else chip(text, px, py + 24, 'center', tone, future);
+      } else if (compact) {
         if (p.key === 'disbelief') {
-          chip(text, Math.max(plotRef.x + 4, px - 2), py + 14, 'left', tone);
+          chip(text, Math.max(plotRef.x + 4, px - 2), py + 14, 'left', tone, future);
         } else if (p.key === 'euphoria') {
-          chip(text, px, py - 16, 'center', tone);
+          chip(text, px, py - 16, 'center', tone, future);
         } else if (p.key === 'capitulation') {
-          chip(text, px - 10, py + 1, 'right', tone);
+          chip(text, px - 10, py + 1, 'right', tone, future);
+        } else if (p.key === 'disbeliefNext') {
+          chip(text, plotRef.x + plotRef.w, py - 16, 'right', tone, future);
         } else {
-          chip(text, plotRef.x + plotRef.w, py + 15, 'right', tone);
+          chip(text, plotRef.x + plotRef.w, py + 15, 'right', tone, future);
         }
       } else if (p.key === 'disbeliefNext') {
         // Final da curva: acima do ponto, alinhado à direita do painel.
-        chip(text, plotRef.x + plotRef.w - 2, py - 16, 'right', tone);
+        chip(text, plotRef.x + plotRef.w - 2, py - 16, 'right', tone, future);
       } else if (p.key === 'depression') {
         // Abaixo do ponto (não colide com ANGER, que fica à direita).
-        chip(text, px, py + 13, 'center', tone);
+        chip(text, px, py + 13, 'center', tone, future);
       } else if (p.side === 'rise') {
-        // Acima da curva no pico (o diamante do ATH fica logo abaixo);
-        // nas demais, abaixo, onde o espaço é maior.
+        // Acima da curva no pico; nas demais, abaixo, onde o espaço é maior.
         chip(text, p.key === 'disbelief' ? Math.max(plotRef.x + 4, px - 2) : px,
           p.key === 'euphoria' ? py - 16 : py + 15,
-          p.key === 'disbelief' ? 'left' : 'center', tone);
+          p.key === 'disbelief' ? 'left' : 'center', tone, future);
       } else {
-        chip(text, px + 12, py + 1, 'left', tone);
+        chip(text, px + 12, py + 1, 'left', tone, future);
       }
     }
 
@@ -1352,7 +1419,11 @@ window.BIWidgets.cyclePsychology = async function () {
   // Painel do preço: apenas o ponto do último valor (sem rótulo).
   function drawNowMarker(ctx, yFor, now) {
     var last = windowRows[windowRows.length - 1];
-    var markerX = plot.x + xCurrent * plot.w;
+    // No Ciclo atual o X do marcador é xCurrent; nos recortes (escala linear)
+    // é o X do último ponto da série.
+    var markerX = range === 'auto'
+      ? plot.x + xCurrent * plot.w
+      : (screenXs.length ? screenXs[screenXs.length - 1] : plot.x + plot.w);
     var markerY = yFor(last.close);
     var accent = phaseNow ? phaseNow.band.color : '#c084fc';
     var pulse = reduceMotion ? 0.35 : (0.5 + 0.5 * Math.sin(now / 620));
@@ -1409,14 +1480,25 @@ window.BIWidgets.cyclePsychology = async function () {
     ctx.fillStyle = 'rgba(142,154,171,.6)';
     ctx.textBaseline = 'top';
     var y = plot.y + plot.h + 9;
+    // Os rótulos do eixo seguem a mesma escala X da linha (primeiro/último
+    // ponto e data do ATH), em vez da borda do painel.
+    var firstX = screenXs.length ? screenXs[0] : plot.x;
+    var lastX = screenXs.length ? screenXs[screenXs.length - 1] : plot.x + plot.w;
     ctx.textAlign = 'left';
-    ctx.fillText(fmtDateShort(windowRows[0].date), plot.x, y);
+    ctx.fillText(fmtDateShort(windowRows[0].date), firstX, y);
     if (cycle) {
+      var athX = plot.x + PLOT.xPeak * plot.w;
+      for (var k = 0; k < windowRows.length; k += 1) {
+        if (windowRows[k].date === cycle.athDate) {
+          athX = screenXs[k];
+          break;
+        }
+      }
       ctx.textAlign = 'center';
-      ctx.fillText('ATH ' + fmtDateShort(cycle.athDate), plot.x + PLOT.xPeak * plot.w, y);
+      ctx.fillText('ATH ' + fmtDateShort(cycle.athDate), athX, y);
     }
     ctx.textAlign = 'right';
-    ctx.fillText('hoje', plot.x + plot.w, y);
+    ctx.fillText('hoje', lastX, y);
     ctx.restore();
   }
 
@@ -1479,20 +1561,23 @@ window.BIWidgets.cyclePsychology = async function () {
     if (!row) return;
     var base = windowRows[0].close;
     var vsStart = base ? row.close / base - 1 : 0;
-    // Distância do maior preço registrado ATÉ esta data (não o ATH global).
+    // Distância do maior preço registrado ATÉ esta data (pico do recorte).
     var peakHere = windowPeaks[index] || row.close;
     var vsPeak = peakHere ? row.close / peakHere - 1 : 0;
+    // "Desde o fundo" só no Ciclo atual (o início da janela é o fundo do ciclo);
+    // nos recortes de 2/3/4 anos o mesmo cálculo é do início do recorte.
+    var startLabel = range === 'auto' ? 'Desde o fundo' : 'Desde o início do recorte';
     var tags = function (value) {
       return '<b class="' + (value >= 0 ? 'is-up' : 'is-down') + '">' + signPct(value) + '</b>';
     };
 
     els.tooltip.innerHTML =
       '<div class="cp-tooltip-date">' + (row.live ? 'Agora (ao vivo)' : fmtDate(row.date)) + '</div>' +
-      '<div class="cp-tooltip-row"><span>Fechamento</span><b>' + fmtUsd(row.close) + '</b></div>' +
-      '<div class="cp-tooltip-row"><span>Desde o fundo</span>' + tags(vsStart) + '</div>' +
-      '<div class="cp-tooltip-row"><span>Distância do topo</span>' + tags(vsPeak) + '</div>';
+      '<div class="cp-tooltip-row"><span>' + (row.live ? 'Preço atual' : 'Fechamento') + '</span><b>' + fmtUsd(row.close) + '</b></div>' +
+      '<div class="cp-tooltip-row"><span>' + startLabel + '</span>' + tags(vsStart) + '</div>' +
+      '<div class="cp-tooltip-row"><span>Do pico até a data</span>' + tags(vsPeak) + '</div>';
 
-    var width = 186;
+    var width = 204;
     var left = x + 14;
     if (left + width > priceSize.w - 8) left = x - width - 14;
     left = clamp(left, 8, priceSize.w - width - 8);
@@ -1532,7 +1617,7 @@ window.BIWidgets.cyclePsychology = async function () {
     if (!isFinite(price) || price <= 0) return;
     livePrice = price;
     lastTickAt = Date.now();
-    setLiveBadge(source, price);
+    setLiveBadge(source);
     rebuildWindow();
     if (hasPosition && phaseNow) renderCallout();
     drawMarket(performance.now());

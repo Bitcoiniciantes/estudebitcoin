@@ -103,19 +103,18 @@
   flex-shrink: 0;
 }
 
-.cp-live,
-.cp-nupl-pill {
+/* Indicador "ao vivo" do preço, dentro da faixa "Você está aqui". */
+.cp-live-chip {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 27px;
-  padding: 5px 10px;
-  border: 1px solid var(--cp-line);
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .035);
-  color: var(--cp-text);
-  font-family: var(--font-mono, "DM Mono", ui-monospace, monospace);
-  font-size: 10px;
+  gap: 5px;
+  align-self: center;
+  color: var(--cp-muted);
+  font-family: var(--font-body, "Instrument Sans", system-ui, sans-serif);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
   white-space: nowrap;
 }
 
@@ -128,51 +127,30 @@
   flex-shrink: 0;
 }
 
-.cp-live[data-state="live"] .cp-live-dot {
+.cp-live-chip[data-state="live"] .cp-live-dot {
   background: #34d399;
   box-shadow: 0 0 10px rgba(52, 211, 153, .9);
 }
 
-.cp-live[data-state="poll"] .cp-live-dot {
+.cp-live-chip[data-state="live"] .cp-live-label {
+  color: #34d399;
+}
+
+.cp-live-chip[data-state="poll"] .cp-live-dot {
   background: var(--cp-yellow);
   box-shadow: 0 0 9px rgba(255, 209, 102, .7);
 }
 
-.cp-live[data-state="offline"] .cp-live-dot {
+.cp-live-chip[data-state="poll"] .cp-live-label {
+  color: var(--cp-yellow);
+}
+
+.cp-live-chip[data-state="offline"] .cp-live-dot {
   background: #fb7185;
 }
 
-.cp-live small {
-  color: var(--cp-dim);
-  font-family: var(--font-body, "Instrument Sans", system-ui, sans-serif);
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-
-.cp-nupl-pill {
-  color: var(--cp-muted);
-}
-
-.cp-nupl-pill b {
-  color: #dfe7f1;
-  font-weight: 500;
-}
-
-.cp-nupl-pill small {
-  color: var(--cp-dim);
-  font-family: var(--font-body, "Instrument Sans", system-ui, sans-serif);
-  font-size: 8px;
-}
-
-.cp-nupl-pill.is-warn {
-  border-color: rgba(255, 209, 102, .32);
-  background: rgba(255, 209, 102, .07);
-}
-
-.cp-nupl-pill.is-warn b {
-  color: var(--cp-yellow);
+.cp-live-chip[data-state="offline"] .cp-live-label {
+  color: #fb7185;
 }
 
 .cp-controls {
@@ -259,6 +237,16 @@
 .cp-legend .is-market {
   background: linear-gradient(90deg, var(--cp-cyan), var(--cp-yellow), var(--cp-orange));
   box-shadow: 0 0 8px rgba(255, 159, 26, .4);
+}
+
+/* Recortes de 2/3/4 anos: sem curva de referência — só o preço no palco. */
+.cp-card.is-range-window .cp-panel--curve,
+.cp-card.is-range-window .cp-legend-ref {
+  display: none;
+}
+
+.cp-card.is-range-window .cp-stage {
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .cp-stage {
@@ -441,6 +429,15 @@
   white-space: nowrap;
 }
 
+.cp-callout-grid b.cp-val-btc {
+  color: var(--cp-orange);
+}
+
+.cp-callout-grid b.is-neg {
+  color: #f87171;
+  font-weight: 700;
+}
+
 .cp-callout-warn {
   display: none;
   flex-basis: 100%;
@@ -475,7 +472,7 @@
 .cp-tooltip {
   position: absolute;
   z-index: 7;
-  width: 186px;
+  width: 204px;
   padding: 7px 9px;
   border: 1px solid rgba(255, 255, 255, .12);
   border-radius: 9px;
@@ -573,16 +570,6 @@
 }
 
 @media (max-width: 900px) {
-  .cp-head {
-    flex-direction: column;
-  }
-
-  .cp-head-right {
-    align-items: flex-start;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
   .cp-stage {
     grid-template-rows: minmax(0, 55fr) minmax(0, 45fr);
     height: clamp(520px, 66vw, 600px);
@@ -602,15 +589,6 @@
 
   .cp-title {
     font-size: 15px;
-  }
-
-  .cp-head-right {
-    width: 100%;
-  }
-
-  .cp-live,
-  .cp-nupl-pill {
-    font-size: 9px;
   }
 
   .cp-controls {
@@ -672,10 +650,6 @@
     font-size: 8.5px;
   }
 
-  .cp-callout-date {
-    display: none;
-  }
-
   .cp-callout-grid {
     flex-wrap: wrap;
     gap: 4px 12px;
@@ -706,10 +680,6 @@
 
   .cp-callout-grid b {
     font-size: 8px;
-  }
-
-  .cp-live small {
-    display: none;
   }
 }
 
