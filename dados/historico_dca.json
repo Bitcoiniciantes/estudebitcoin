@@ -26833,8 +26833,14 @@
   },
   {
     "data": "2026-12-15",
-    "precoBtcUsd": 45004.09,
-    "cotacaoUsdBrl": 5.78,
-    "precoBtcBrl": 260123.65
+    "precoBtcUsd": 44234.39,
+    "cotacaoUsdBrl": 5.7694,
+    "precoBtcBrl": 255205.92
+  },
+  {
+    "data": "2026-12-16",
+    "precoBtcUsd": 43689.89,
+    "cotacaoUsdBrl": 5.764,
+    "precoBtcBrl": 251828.53
   }
 ]
