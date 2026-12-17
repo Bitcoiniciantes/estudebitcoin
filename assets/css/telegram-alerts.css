@@ -1,0 +1,388 @@
+/* =====================================================================
+   EstudeBitcoin — Alertas Telegram 24/7 (UI isolada)
+   ===================================================================== */
+.eb-tga-bell-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e5e7eb;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  flex-shrink: 0;
+}
+.eb-tga-bell-btn[hidden] {
+  display: none !important;
+}
+.eb-tga-bell-btn:hover {
+  background: rgba(247, 147, 26, 0.14);
+  border-color: rgba(247, 147, 26, 0.45);
+  color: #f7931a;
+}
+.eb-tga-bell-btn svg {
+  width: 18px;
+  height: 18px;
+  display: block;
+}
+.eb-tga-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #f7931a;
+  color: #111827;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #0b1020;
+}
+.eb-tga-badge[hidden] {
+  display: none !important;
+}
+.eb-tga-dot {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 2px #0b1020;
+}
+.eb-tga-dot--warn {
+  background: #f59e0b;
+}
+.eb-tga-dot[hidden] {
+  display: none !important;
+}
+
+/* Modal */
+.eb-tga-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 8, 20, 0.78);
+  backdrop-filter: blur(4px);
+}
+.eb-tga-overlay[hidden] {
+  display: none !important;
+}
+.eb-tga-modal {
+  position: relative;
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0f1629;
+  color: #f3f4f6;
+  padding: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  font-family: inherit;
+}
+.eb-tga-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.eb-tga-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.eb-tga-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #9ca3af;
+}
+.eb-tga-close {
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d1d5db;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.eb-tga-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+.eb-tga-box {
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  padding: 16px;
+}
+.eb-tga-box p {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #d1d5db;
+}
+
+.eb-tga-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.eb-tga-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.eb-tga-btn-primary {
+  background: #f7931a;
+  color: #111827;
+}
+.eb-tga-btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+.eb-tga-btn-secondary {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.eb-tga-btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+.eb-tga-btn-danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+.eb-tga-btn-danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.24);
+}
+.eb-tga-btn-sm {
+  padding: 5px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.eb-tga-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  margin-bottom: 14px;
+  font-size: 13px;
+}
+.eb-tga-status-bar--warn {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.eb-tga-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.eb-tga-tab {
+  padding: 8px 6px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: #9ca3af;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.eb-tga-tab.is-active {
+  background: rgba(247, 147, 26, 0.16);
+  border-color: rgba(247, 147, 26, 0.55);
+  color: #f7931a;
+}
+
+.eb-tga-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(59, 130, 246, 0.26);
+  font-size: 12px;
+  color: #bfdbfe;
+}
+
+.eb-tga-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.eb-tga-field label {
+  display: block;
+  font-size: 12px;
+  color: #9ca3af;
+  margin-bottom: 4px;
+}
+.eb-tga-field input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: #090e1c;
+  color: #ffffff;
+  font-size: 14px;
+}
+.eb-tga-field input:focus {
+  outline: none;
+  border-color: #f7931a;
+}
+
+.eb-tga-preview {
+  min-height: 18px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  color: #9ca3af;
+}
+.eb-tga-msg {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.eb-tga-msg--error {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #fecaca;
+}
+.eb-tga-msg--ok {
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #a7f3d0;
+}
+
+.eb-tga-section-title {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #d1d5db;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.eb-tga-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.eb-tga-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.025);
+}
+.eb-tga-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.eb-tga-item-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+}
+.eb-tga-item-meta {
+  font-size: 12px;
+  color: #9ca3af;
+}
+.eb-tga-pill {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 6px;
+}
+.eb-tga-pill--active {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+.eb-tga-pill--paused {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+.eb-tga-pill--failed {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+.eb-tga-pill--triggered {
+  background: rgba(59, 130, 246, 0.2);
+  color: #93c5fd;
+}
+.eb-tga-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.eb-tga-edit-input {
+  width: 110px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: #090e1c;
+  color: #ffffff;
+  font-size: 13px;
+}
+.eb-tga-empty {
+  font-size: 13px;
+  color: #6b7280;
+  padding: 8px 0;
+}
+
+@media (max-width: 560px) {
+  .eb-tga-modal {
+    padding: 16px 14px;
+    border-radius: 12px;
+  }
+  .eb-tga-form {
+    grid-template-columns: 1fr;
+  }
+  .eb-tga-bell-btn {
+    width: 34px;
+    height: 34px;
+  }
+}

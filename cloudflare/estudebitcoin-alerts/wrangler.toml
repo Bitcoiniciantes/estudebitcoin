@@ -1,0 +1,36 @@
+name = "estudebitcoin-alerts"
+main = "src/index.js"
+compatibility_date = "2026-12-17"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "estudebitcoin-alerts-db"
+# Preencher apos criar o banco via: npx wrangler d1 create estudebitcoin-alerts-db
+database_id = "c1874124-3db4-4e9d-ab3c-d295ba4c953c"
+migrations_dir = "migrations"
+
+[[services]]
+binding = "QUOTES_SERVICE"
+service = "bitcoiniciantes-ia"
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+FIREBASE_PROJECT_ID = "mural-bitcoiniciantes"
+CRON_ENABLED = "true"
+MAX_ACTIVE_ALERTS_PER_USER = "30"
+MAX_ASSETS_PER_RUN = "20"
+ALLOWED_ORIGINS = "https://estudebitcoin.pages.dev"
+# Preencher com o @username (sem @) do bot exclusivo antes do deploy da Fase 2.
+# Secrets obrigatorios via `wrangler secret put`: TELEGRAM_BOT_TOKEN e TELEGRAM_WEBHOOK_SECRET
+TELEGRAM_BOT_USERNAME = "Estudebitcoin_bot"
+QUOTE_MAX_AGE_CRYPTO_SEC = "300"
+QUOTE_MAX_AGE_STOCK_SEC = "300"
+QUOTE_MAX_AGE_B3_SEC = "1500"

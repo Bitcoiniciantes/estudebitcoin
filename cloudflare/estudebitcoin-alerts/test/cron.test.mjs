@@ -1,0 +1,489 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createWorker } from "../src/index.js";
+import { evaluateAlertTrigger, runCronCycle } from "../src/cron.js";
+import { isMarketOpen } from "../src/market-hours.js";
+import { createD1Mock } from "./helpers/d1-mock.mjs";
+
+function createCronHarness(initialNow = 1_797_526_800_000) {
+  let currentNow = initialNow;
+  const db = createD1Mock();
+  const sentMessages = [];
+  let quoteMap = {};
+  let telegramHandler = async ({ chatId, text }) => {
+    sentMessages.push({ chatId, text });
+    return { ok: true, status: 200 };
+  };
+
+  const env = {
+    DB: db,
+    CRON_ENABLED: "true",
+    MAX_ASSETS_PER_RUN: "20",
+    QUOTE_MAX_AGE_CRYPTO_SEC: "300",
+    QUOTE_MAX_AGE_STOCK_SEC: "300",
+    QUOTE_MAX_AGE_B3_SEC: "1500",
+  };
+
+  const options = {
+    now: () => currentNow,
+    isMarketOpen: () => true,
+    quoteFetcher: async ({ providerSymbol }) => {
+      const q = quoteMap[providerSymbol];
+      if (!q) throw new Error("missing mock quote");
+      return typeof q === "function" ? q() : q;
+    },
+    telegramSend: (args) => telegramHandler(args),
+  };
+
+  const worker = createWorker(options);
+
+  return {
+    db,
+    env,
+    options,
+    worker,
+    sentMessages,
+    setNow: (v) => {
+      currentNow = v;
+    },
+    advanceMs: (ms) => {
+      currentNow += ms;
+    },
+    setQuote: (symbol, quote) => {
+      quoteMap[symbol] = quote;
+    },
+    setTelegramHandler: (fn) => {
+      telegramHandler = fn;
+    },
+    linkUser: (userId, chatId, status = "active") => {
+      db.sqlite
+        .prepare(
+          `INSERT INTO telegram_links (user_id, telegram_chat_id, telegram_username, status, linked_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id) DO UPDATE SET status = excluded.status`
+        )
+        .run(userId, chatId, userId, status, currentNow, currentNow);
+    },
+    insertAlert: ({
+      id,
+      userId = "user-a",
+      market = "crypto",
+      ticker = "BTC",
+      providerSymbol = "BTCUSDT",
+      target = 5000000000000,
+      direction = "ABOVE",
+      status = "active",
+      armedPrice = 4600000000000,
+      armedAt = currentNow - 120_000,
+      leaseExpiresAt = null,
+      deliveryAttempts = 0,
+      nextAttemptAt = null,
+    }) => {
+      db.sqlite
+        .prepare(
+          `INSERT INTO price_alerts (
+            id, user_id, market, ticker, provider_symbol,
+            target_price_scaled, direction, status,
+            armed_price_scaled, armed_at, lease_expires_at,
+            delivery_attempts, next_attempt_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          id,
+          userId,
+          market,
+          ticker,
+          providerSymbol,
+          target,
+          direction,
+          status,
+          armedPrice,
+          armedAt,
+          leaseExpiresAt,
+          deliveryAttempts,
+          nextAttemptAt,
+          armedAt,
+          armedAt
+        );
+    },
+  };
+}
+
+test("Kill Switch aborta se CRON_ENABLED !== 'true' ou system_config.cron_enabled !== '1'", async () => {
+  const h = createCronHarness();
+  h.linkUser("user-a", "chat-a");
+  h.insertAlert({ id: "a1", target: 4500000000000, direction: "BELOW" });
+  h.setQuote("BTCUSDT", {
+    priceScaled: 4400000000000,
+    quoteAt: Date.now(),
+    provider: "mock",
+    candles: [],
+  });
+
+  const resEnvOff = await runCronCycle(
+    { ...h.env, CRON_ENABLED: "false" },
+    h.options
+  );
+  assert.equal(resEnvOff.skipped, true);
+  assert.equal(resEnvOff.reason, "env_disabled");
+  assert.equal(h.sentMessages.length, 0);
+
+  h.db.sqlite
+    .prepare("UPDATE system_config SET value = '0' WHERE key = 'cron_enabled'")
+    .run();
+  const resDbOff = await runCronCycle(h.env, h.options);
+  assert.equal(resDbOff.skipped, true);
+  assert.equal(resDbOff.reason, "db_disabled");
+  assert.equal(h.sentMessages.length, 0);
+});
+
+test("Calendario de pregao respeita Cripto 24/7, B3, EUA, fins de semana e feriados", () => {
+  // Domingo 2026-12-20T15:00:00Z -> Cripto aberto, B3 e EUA fechados
+  const sunday = Date.parse("2026-12-20T15:00:00Z");
+  assert.equal(isMarketOpen("crypto", sunday), true);
+  assert.equal(isMarketOpen("b3", sunday), false);
+  assert.equal(isMarketOpen("stock", sunday), false);
+
+  // Quinta 2026-12-17T15:00:00Z (12:00 BRT, 10:00 EST) -> todos abertos
+  const thursday = Date.parse("2026-12-17T15:00:00Z");
+  assert.equal(isMarketOpen("crypto", thursday), true);
+  assert.equal(isMarketOpen("b3", thursday), true);
+  assert.equal(isMarketOpen("stock", thursday), true);
+
+  // Feriado B3 (2026-11-20 Consciencia Negra, 15:00Z = 12:00 BRT) -> B3 fechado, EUA aberto
+  const b3Holiday = Date.parse("2026-11-20T15:00:00Z");
+  assert.equal(isMarketOpen("b3", b3Holiday), false);
+  assert.equal(isMarketOpen("stock", b3Holiday), true);
+
+  // Feriado NYSE (2026-11-26 Thanksgiving, 15:00Z = 10:00 EST) -> EUA fechado, B3 aberto
+  const nyseHoliday = Date.parse("2026-11-26T15:00:00Z");
+  assert.equal(isMarketOpen("stock", nyseHoliday), false);
+  assert.equal(isMarketOpen("b3", nyseHoliday), true);
+
+  // Horario de verao EUA (2026-07-15T13:45:00Z = 09:45 EDT -> aberto; 20:15Z = 16:15 EDT -> fechado)
+  assert.equal(isMarketOpen("stock", Date.parse("2026-07-15T13:45:00Z")), true);
+  assert.equal(isMarketOpen("stock", Date.parse("2026-07-15T20:15:00Z")), false);
+});
+
+test("Frescor por mercado: descarta >5m em Cripto/EUA, aceita 16m na B3 e descarta >25m na B3", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+
+  h.insertAlert({
+    id: "btc-stale",
+    market: "crypto",
+    ticker: "BTC",
+    providerSymbol: "BTCUSDT",
+    target: 5000000000000,
+    direction: "ABOVE",
+  });
+  h.insertAlert({
+    id: "nvda-stale",
+    market: "stock",
+    ticker: "NVDA",
+    providerSymbol: "NVDA",
+    target: 14000000000,
+    direction: "ABOVE",
+  });
+  h.insertAlert({
+    id: "petr-ok",
+    market: "b3",
+    ticker: "PETR4",
+    providerSymbol: "PETR4.SA",
+    target: 4000000000,
+    direction: "ABOVE",
+  });
+  h.insertAlert({
+    id: "vale-stale",
+    market: "b3",
+    ticker: "VALE3",
+    providerSymbol: "VALE3.SA",
+    target: 6000000000,
+    direction: "ABOVE",
+  });
+
+  // Cripto 6m atras (>5m -> stale)
+  h.setQuote("BTCUSDT", {
+    priceScaled: 5200000000000,
+    quoteAt: now - 6 * 60 * 1000,
+    provider: "binance_vision",
+    candles: [],
+  });
+  // EUA 6m atras (>5m -> stale)
+  h.setQuote("NVDA", {
+    priceScaled: 14500000000,
+    quoteAt: now - 6 * 60 * 1000,
+    provider: "bitcoiniciantes-ia",
+    candles: [],
+  });
+  // B3 16m atras (<=25m -> aceito e dispara!)
+  h.setQuote("PETR4.SA", {
+    priceScaled: 4050000000,
+    quoteAt: now - 16 * 60 * 1000,
+    provider: "bitcoiniciantes-ia",
+    candles: [],
+  });
+  // B3 26m atras (>25m -> stale)
+  h.setQuote("VALE3.SA", {
+    priceScaled: 6200000000,
+    quoteAt: now - 26 * 60 * 1000,
+    provider: "bitcoiniciantes-ia",
+    candles: [],
+  });
+
+  const res = await runCronCycle(h.env, h.options);
+  assert.equal(res.assetsChecked, 4);
+  assert.equal(res.staleQuotes, 3);
+  assert.equal(res.alertsSent, 1);
+  assert.equal(h.sentMessages.length, 1);
+  assert.ok(h.sentMessages[0].text.includes("PETR4"));
+});
+
+test("Regra estrita de toque: pavio de candle anterior a armed_at nao dispara falso positivo", () => {
+  const armedAt = 1_700_000_000_000;
+  const alert = {
+    target_price_scaled: 5000000000000,
+    direction: "ABOVE",
+    armed_at: armedAt,
+  };
+
+  // Candle abriu 10s antes de armed_at com high acima do alvo, mas currentPrice abaixo
+  const resOldWick = evaluateAlertTrigger(
+    alert,
+    {
+      priceScaled: 4900000000000,
+      candles: [
+        {
+          openTime: armedAt - 10_000,
+          highScaled: 5100000000000,
+          lowScaled: 4800000000000,
+        },
+      ],
+    },
+    0
+  );
+  assert.equal(resOldWick.triggered, false);
+
+  // Candle abriu DEPOIS de armed_at e DEPOIS de prevCheckedAt com high acima do alvo -> dispara
+  const resNewWick = evaluateAlertTrigger(
+    alert,
+    {
+      priceScaled: 4950000000000,
+      candles: [
+        {
+          openTime: armedAt + 60_000,
+          highScaled: 5050000000000,
+          lowScaled: 4900000000000,
+        },
+      ],
+    },
+    armedAt
+  );
+  assert.equal(resNewWick.triggered, true);
+  assert.equal(resNewWick.triggerPriceScaled, 5050000000000);
+});
+
+test("Claim concorrente: apenas uma execucao reivindica e envia o alerta", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+  h.insertAlert({ id: "race-1", target: 5000000000000, direction: "ABOVE" });
+  h.setQuote("BTCUSDT", {
+    priceScaled: 5100000000000,
+    quoteAt: now,
+    provider: "mock",
+    candles: [],
+  });
+
+  const [r1, r2] = await Promise.all([
+    runCronCycle(h.env, h.options),
+    runCronCycle(h.env, h.options),
+  ]);
+
+  assert.equal(r1.alertsSent + r2.alertsSent, 1);
+  assert.equal(h.sentMessages.length, 1);
+});
+
+test("Lease recovery recupera alerta preso em sending (<3 tentativas -> active; >=3 -> failed)", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+
+  h.insertAlert({
+    id: "lease-retry",
+    status: "sending",
+    leaseExpiresAt: now - 10_000,
+    deliveryAttempts: 1,
+  });
+  h.insertAlert({
+    id: "lease-fail",
+    target: 5100000000000,
+    status: "sending",
+    leaseExpiresAt: now - 10_000,
+    deliveryAttempts: 3,
+  });
+
+  // Nao dispara agora pois next_attempt_at foi agendado no futuro
+  const res = await runCronCycle(h.env, h.options);
+  assert.equal(res.skipped, false);
+
+  const retryRow = h.db.sqlite
+    .prepare("SELECT status, lease_expires_at, next_attempt_at, last_error FROM price_alerts WHERE id = 'lease-retry'")
+    .get();
+  assert.equal(retryRow.status, "active");
+  assert.equal(retryRow.lease_expires_at, null);
+  assert.ok(retryRow.next_attempt_at > now);
+  assert.equal(retryRow.last_error, "lease_expired_retry");
+
+  const failRow = h.db.sqlite
+    .prepare("SELECT status, lease_expires_at, last_error FROM price_alerts WHERE id = 'lease-fail'")
+    .get();
+  assert.equal(failRow.status, "failed");
+  assert.equal(failRow.lease_expires_at, null);
+  assert.equal(failRow.last_error, "lease_expired_max_attempts");
+});
+
+test("Tratamento de erro Telegram: 403 bloqueia link e pausa outros alertas; 429 respeita retry_after; 5xx faz backoff ate failed", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+
+  // Caso 403
+  h.linkUser("user-403", "chat-403");
+  h.insertAlert({ id: "a403-1", userId: "user-403", target: 5000000000000 });
+  h.insertAlert({ id: "a403-2", userId: "user-403", target: 6000000000000 }); // nao disparou ainda
+
+  // Caso 429
+  h.linkUser("user-429", "chat-429");
+  h.insertAlert({ id: "a429-1", userId: "user-429", target: 5000000000000 });
+
+  // Caso 5xx
+  h.linkUser("user-500", "chat-500");
+  h.insertAlert({ id: "a500-1", userId: "user-500", target: 5000000000000 });
+
+  h.setQuote("BTCUSDT", () => ({
+    priceScaled: 5100000000000,
+    quoteAt: h.options.now(),
+    provider: "mock",
+    candles: [],
+  }));
+
+  h.setTelegramHandler(async ({ chatId }) => {
+    if (chatId === "chat-403") return { ok: false, status: 403, retryAfter: 0 };
+    if (chatId === "chat-429") return { ok: false, status: 429, retryAfter: 45 };
+    return { ok: false, status: 502, retryAfter: 0 };
+  });
+
+  await runCronCycle(h.env, h.options);
+
+  // Verifica 403
+  assert.equal(
+    h.db.sqlite.prepare("SELECT status FROM telegram_links WHERE user_id = 'user-403'").get().status,
+    "blocked"
+  );
+  assert.equal(
+    h.db.sqlite.prepare("SELECT status, last_error FROM price_alerts WHERE id = 'a403-1'").get().status,
+    "failed"
+  );
+  assert.equal(
+    h.db.sqlite.prepare("SELECT status FROM price_alerts WHERE id = 'a403-2'").get().status,
+    "paused_no_telegram"
+  );
+
+  // Verifica 429: volta para active sem penalizar delivery_attempts
+  const row429 = h.db.sqlite
+    .prepare("SELECT status, delivery_attempts, next_attempt_at FROM price_alerts WHERE id = 'a429-1'")
+    .get();
+  assert.equal(row429.status, "active");
+  assert.equal(row429.delivery_attempts, 0);
+  assert.equal(row429.next_attempt_at, now + 45 * 1000);
+
+  // Verifica 5xx: tentativa 1 -> active com backoff 1m
+  let row500 = h.db.sqlite
+    .prepare("SELECT status, delivery_attempts, next_attempt_at FROM price_alerts WHERE id = 'a500-1'")
+    .get();
+  assert.equal(row500.status, "active");
+  assert.equal(row500.delivery_attempts, 1);
+  assert.equal(row500.next_attempt_at, now + 60_000);
+
+  // Avanca 2m -> tentativa 2 -> active com backoff 5m
+  h.advanceMs(2 * 60_000);
+  await runCronCycle(h.env, h.options);
+  row500 = h.db.sqlite
+    .prepare("SELECT status, delivery_attempts FROM price_alerts WHERE id = 'a500-1'")
+    .get();
+  assert.equal(row500.status, "active");
+  assert.equal(row500.delivery_attempts, 2);
+
+  // Avanca 6m -> tentativa 3 -> failed definitivo
+  h.advanceMs(6 * 60_000);
+  await runCronCycle(h.env, h.options);
+  row500 = h.db.sqlite
+    .prepare("SELECT status, delivery_attempts, last_error FROM price_alerts WHERE id = 'a500-1'")
+    .get();
+  assert.equal(row500.status, "failed");
+  assert.equal(row500.delivery_attempts, 3);
+  assert.equal(row500.last_error, "telegram_http_502");
+});
+
+test("0 writes em price_alerts quando nenhum alerta dispara e limpeza de registros >30 dias", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+  h.insertAlert({ id: "no-hit-1", target: 9000000000000, direction: "ABOVE" });
+  h.setQuote("BTCUSDT", {
+    priceScaled: 4600000000000,
+    quoteAt: now,
+    provider: "mock",
+    candles: [],
+  });
+
+  // Dados antigos (>30 dias) para testar purga
+  const oldTs = now - 31 * 24 * 60 * 60 * 1000;
+  h.db.sqlite
+    .prepare("INSERT INTO cron_runs (id, started_at) VALUES ('old-run', ?)")
+    .run(oldTs);
+  h.db.sqlite
+    .prepare("INSERT INTO telegram_processed_updates (update_id, processed_at) VALUES (9999, ?)")
+    .run(oldTs);
+
+  // Espiona writes em price_alerts durante runCronCycle
+  let priceAlertsWrites = 0;
+  let assetStateWrites = 0;
+  const origPrepare = h.db.prepare.bind(h.db);
+  const spiedDb = {
+    prepare(sql) {
+      const upper = sql.trim().toUpperCase();
+      if (
+        (upper.startsWith("UPDATE PRICE_ALERTS") ||
+          upper.startsWith("INSERT INTO PRICE_ALERTS") ||
+          upper.startsWith("DELETE FROM PRICE_ALERTS"))
+      ) {
+        priceAlertsWrites += 1;
+      }
+      if (upper.includes("INTO ASSET_MONITOR_STATE")) {
+        assetStateWrites += 1;
+      }
+      return origPrepare(sql);
+    },
+    batch(stmts) {
+      return h.db.batch(stmts);
+    },
+  };
+
+  const res = await runCronCycle({ ...h.env, DB: spiedDb }, h.options);
+  assert.equal(res.assetsChecked, 1);
+  assert.equal(res.alertsClaimed, 0);
+  assert.equal(priceAlertsWrites, 0);
+  assert.equal(assetStateWrites, 1);
+
+  assert.equal(
+    h.db.sqlite.prepare("SELECT * FROM cron_runs WHERE id = 'old-run'").get(),
+    undefined
+  );
+  assert.equal(
+    h.db.sqlite.prepare("SELECT * FROM telegram_processed_updates WHERE update_id = 9999").get(),
+    undefined
+  );
+  assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS c FROM cron_runs").get().c, 1);
+});

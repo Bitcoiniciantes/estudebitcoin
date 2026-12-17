@@ -507,14 +507,38 @@
       .then(done, done);
   }
 
+  function getIdToken(forceRefresh) {
+    return ensureFirebase().then(function (fb) {
+      if (!fb) return null;
+      var fu = null;
+      try { fu = auth().currentUser; } catch (e) { fu = null; }
+      if (!fu || fu.isAnonymous === true) return null;
+      var u = normUser(fu);
+      if (needsVerification(u)) return null;
+      return fu.getIdToken(!!forceRefresh).catch(function () { return null; });
+    }).catch(function () { return null; });
+  }
+
   function deleteMyData() {
-    // Apaga os painéis da nuvem e encerra a sessão.
+    // Apaga os painéis da nuvem, dados de alertas pessoais (se configurados) e encerra a sessão.
     // (A exclusão do usuário Auth é feita no console Firebase, se desejado.)
     if (!fbApp || !currentUser) return signOut();
     var uid = currentUser.id;
-    return db().ref('users/' + uid + '/panels').remove()
-      .then(function () { return true; }, function () { return false; })
-      .then(function () { return signOut(); });
+    var alertsUrl = String((global.BI_CONFIG && global.BI_CONFIG.alertsApiUrl) || '').trim().replace(/\/$/, '');
+    var deleteAlertsJob = alertsUrl
+      ? getIdToken(false).then(function (token) {
+          if (!token) return false;
+          return global.fetch(alertsUrl + '/api/account/alerts-data', {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer ' + token }
+          }).then(function (r) { return r.ok; }, function () { return false; });
+        }).catch(function () { return false; })
+      : Promise.resolve(false);
+
+    return Promise.all([
+      db().ref('users/' + uid + '/panels').remove().then(function () { return true; }, function () { return false; }),
+      deleteAlertsJob
+    ]).then(function () { return signOut(); });
   }
 
   /* ---------- PanelSync (local + nuvem) ---------- */
@@ -1147,6 +1171,7 @@
     signUpEmail: signUpEmail,
     sendReset: sendReset,
     signOut: signOut,
+    getIdToken: getIdToken,
     deleteMyData: deleteMyData,
     openModal: openModal,
     closeModal: closeModal,

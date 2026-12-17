@@ -43,6 +43,12 @@ window.BI_CONFIG = {
     appId: '1:725960603784:web:00b9a802e76afd593c873d'
   },
 
+  // Alertas Telegram 24/7 (Fase 6: preencher alertsApiUrl com a URL do Worker estudebitcoin-alerts)
+  features: {
+    telegramAlerts: true
+  },
+  alertsApiUrl: 'https://estudebitcoin-alerts.bitcoiniciantes.workers.dev',
+
   // Dados versionados junto com o site. Os widgets sempre usam estes
   // arquivos locais, garantindo que a interface reflita o conteúdo de /dados.
   data: {
