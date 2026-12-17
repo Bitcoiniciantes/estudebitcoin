@@ -75,8 +75,7 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  background: rgba(4, 8, 20, 0.78);
-  backdrop-filter: blur(4px);
+  background: rgba(2, 6, 23, 0.25);
 }
 .eb-tga-overlay[hidden] {
   display: none !important;
@@ -92,7 +91,7 @@
   background: #0f1629;
   color: #f3f4f6;
   padding: 20px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.75);
   font-family: inherit;
 }
 .eb-tga-head {
