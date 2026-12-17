@@ -6,10 +6,14 @@ const TELEGRAM_TIMEOUT_MS = 8000;
  */
 export async function sendTelegramMessage(env, chatId, text, options = {}) {
   if (typeof options.telegramSend === "function") {
-    return options.telegramSend({
+    const mockPayload = {
       chatId: String(chatId),
       text: String(text),
-    });
+    };
+    if (options.parseMode) {
+      mockPayload.parseMode = String(options.parseMode);
+    }
+    return options.telegramSend(mockPayload);
   }
 
   const botToken = String(env?.TELEGRAM_BOT_TOKEN || "").trim();
@@ -30,6 +34,7 @@ export async function sendTelegramMessage(env, chatId, text, options = {}) {
           chat_id: String(chatId),
           text: String(text),
           disable_web_page_preview: true,
+          ...(options.parseMode ? { parse_mode: String(options.parseMode) } : {}),
         }),
         signal: controller.signal,
       }

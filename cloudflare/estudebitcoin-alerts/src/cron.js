@@ -145,15 +145,33 @@ async function upsertAssetMonitorState(env, state) {
     .run();
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatMarketLabel(market) {
+  const m = String(market || "").toLowerCase();
+  if (m === "crypto") return "Cripto";
+  if (m === "stock") return "EUA";
+  if (m === "b3") return "B3";
+  return String(market || "").toUpperCase();
+}
+
 function buildAlertMessage(alert, triggerPriceScaled) {
-  const dirLabel = alert.direction === "ABOVE" ? "atingiu ou superou" : "atingiu ou caiu abaixo de";
+  const isAbove = String(alert.direction || "").toUpperCase() === "ABOVE";
+  const emoji = isAbove ? "🟢" : "🔴";
+  const dirLabel = isAbove ? "acima de" : "abaixo de";
   const targetStr = formatPriceByMarket(alert.target_price_scaled, alert.market);
   const currentStr = formatPriceByMarket(triggerPriceScaled, alert.market);
+  const marketLabel = formatMarketLabel(alert.market);
   return (
-    `🔔 Alerta de Preço EstudeBitcoin\n\n` +
-    `Ativo: ${alert.ticker} (${alert.market.toUpperCase()})\n` +
-    `Condição: ${dirLabel} ${targetStr}\n` +
-    `Preço observado: ${currentStr}`
+    `${emoji} <b>${escapeHtml(alert.ticker)}</b> · <code>${escapeHtml(currentStr)}</code> <i>(${escapeHtml(marketLabel)})</i>\n` +
+    `Alvo: ${dirLabel} <code>${escapeHtml(targetStr)}</code>`
   );
 }
 
@@ -163,7 +181,10 @@ async function deliverClaimedAlert(env, claimed, chatId, triggerPriceScaled, quo
 
   let sendRes;
   try {
-    sendRes = await sendTelegramMessage(env, chatId, text, options);
+    sendRes = await sendTelegramMessage(env, chatId, text, {
+      ...options,
+      parseMode: "HTML",
+    });
   } catch (err) {
     logger.warn("cron_telegram_send_exception", { alertId: claimed.id, err });
     sendRes = { ok: false, status: 500, retryAfter: 0, errorMessage: String(err?.message || "timeout") };

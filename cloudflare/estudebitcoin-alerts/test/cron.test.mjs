@@ -10,8 +10,8 @@ function createCronHarness(initialNow = 1_797_526_800_000) {
   const db = createD1Mock();
   const sentMessages = [];
   let quoteMap = {};
-  let telegramHandler = async ({ chatId, text }) => {
-    sentMessages.push({ chatId, text });
+  let telegramHandler = async ({ chatId, text, parseMode }) => {
+    sentMessages.push({ chatId, text, parseMode });
     return { ok: true, status: 200 };
   };
 
@@ -662,7 +662,7 @@ test("Falha fatal em runCronCycle grava error_summary em cron_runs", async () =>
   assert.ok(String(run.error_summary).includes("boom_market_hours"));
 });
 
-test("Cron envia mensagem com acentuacao pt-BR e limpa telegram_link_tokens expirados/usados", async () => {
+test("Cron envia mensagem HTML compacta de 2 linhas e limpa telegram_link_tokens expirados/usados", async () => {
   const now = 1_797_526_800_000;
   const h = createCronHarness(now);
   h.linkUser("user-a", "chat-a");
@@ -675,6 +675,16 @@ test("Cron envia mensagem com acentuacao pt-BR e limpa telegram_link_tokens expi
     direction: "BELOW",
     armedPrice: 4700000000000,
     armedAt: now - 60_000,
+  });
+  h.insertAlert({
+    id: "ptbr-msg-2",
+    market: "b3",
+    ticker: "PETR4",
+    providerSymbol: "PETR4.SA",
+    target: 4000000000, // 40,00
+    direction: "ABOVE",
+    armedPrice: 3900000000,
+    armedAt: now - 20 * 60 * 1000,
   });
 
   h.db.sqlite
@@ -699,12 +709,31 @@ test("Cron envia mensagem com acentuacao pt-BR e limpa telegram_link_tokens expi
     provider: "mexc",
     candles: [],
   });
+  h.setQuote("PETR4.SA", {
+    priceScaled: 4050000000,
+    quoteAt: now - 10 * 60 * 1000,
+    provider: "bitcoiniciantes-ia",
+    candles: [],
+  });
 
   const res = await runCronCycle(h.env, h.options);
-  assert.equal(res.alertsSent, 1);
-  assert.ok(h.sentMessages[0].text.includes("Alerta de Preço EstudeBitcoin"));
-  assert.ok(h.sentMessages[0].text.includes("Condição: atingiu ou caiu abaixo de 45.975,00 USDT"));
-  assert.ok(h.sentMessages[0].text.includes("Preço observado: 45.970,00 USDT"));
+  assert.equal(res.alertsSent, 2);
+  assert.equal(h.sentMessages.length, 2);
+
+  const btcMsg = h.sentMessages.find((m) => m.text.includes("BTC"));
+  assert.equal(btcMsg.parseMode, "HTML");
+  assert.equal(
+    btcMsg.text,
+    "🔴 <b>BTC</b> · <code>45.970,00 USDT</code> <i>(Cripto)</i>\nAlvo: abaixo de <code>45.975,00 USDT</code>"
+  );
+  assert.ok(!btcMsg.text.includes("Alerta de Preço EstudeBitcoin"));
+
+  const b3Msg = h.sentMessages.find((m) => m.text.includes("PETR4"));
+  assert.equal(b3Msg.parseMode, "HTML");
+  assert.equal(
+    b3Msg.text,
+    "🟢 <b>PETR4</b> · <code>R$ 40,50</code> <i>(B3)</i>\nAlvo: acima de <code>R$ 40,00</code>"
+  );
 
   assert.equal(
     h.db.sqlite.prepare("SELECT * FROM telegram_link_tokens WHERE token_hash = 'expired-h'").get(),
