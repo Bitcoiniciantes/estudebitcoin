@@ -82,10 +82,12 @@
 }
 .eb-tga-modal {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 560px;
   max-height: 90vh;
-  overflow-y: auto;
+  overflow: hidden;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: #0f1629;
@@ -96,10 +98,29 @@
 }
 .eb-tga-head {
   display: flex;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 14px;
+}
+#eb-tga-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+#eb-tga-msg-slot,
+#eb-tga-status-slot,
+#eb-tga-form-slot {
+  flex-shrink: 0;
+}
+#eb-tga-lists-slot {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 .eb-tga-title {
   margin: 0;
