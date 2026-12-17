@@ -843,8 +843,10 @@
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__tf-btn {
       color:var(--muted); font-size:14.4px; padding:3px 9px;
     }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"], [data-fs-mode="pseudo"]) .preev__footer-fs-nav {
-      display:inline-flex;
+    @media (hover: hover) and (pointer: fine) {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"], [data-fs-mode="pseudo"]) .preev__footer-fs-nav {
+        display:inline-flex;
+      }
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"], [data-fs-mode="pseudo"]) .preev__fs-footer-btn:hover {
       border-color:#3b82f6; background:#dbeafe; color:#0b1f3a;
