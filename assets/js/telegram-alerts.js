@@ -412,7 +412,7 @@
       '<form class="eb-tga-form" id="eb-tga-form">' +
         '<div class="eb-tga-field">' +
           '<label for="eb-tga-ticker">Ativo</label>' +
-          '<input type="text" id="eb-tga-ticker" placeholder="' + tickerPlaceholder + '" required autocomplete="off" />' +
+          '<input type="text" id="eb-tga-ticker" placeholder="' + tickerPlaceholder + '" required autocomplete="off" autocapitalize="characters" spellcheck="false" />' +
         '</div>' +
         '<div class="eb-tga-field">' +
           '<label for="eb-tga-price">Preço-alvo</label>' +
@@ -505,6 +505,21 @@
         state.market = ev.currentTarget.getAttribute('data-market') || 'crypto';
         state.message = null;
         renderModalBody();
+      });
+    }
+
+    var tickerInput = $('eb-tga-ticker');
+    if (tickerInput) {
+      tickerInput.addEventListener('input', function () {
+        var upper = tickerInput.value.toUpperCase();
+        if (tickerInput.value !== upper) {
+          var start = tickerInput.selectionStart;
+          var end = tickerInput.selectionEnd;
+          tickerInput.value = upper;
+          if (typeof start === 'number' && typeof end === 'number') {
+            tickerInput.setSelectionRange(start, end);
+          }
+        }
       });
     }
 

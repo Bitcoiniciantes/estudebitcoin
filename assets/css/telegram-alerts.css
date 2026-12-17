@@ -270,6 +270,12 @@
   outline: none;
   border-color: #f7931a;
 }
+#eb-tga-ticker {
+  text-transform: uppercase;
+}
+#eb-tga-ticker::placeholder {
+  text-transform: none;
+}
 
 .eb-tga-preview {
   min-height: 18px;
