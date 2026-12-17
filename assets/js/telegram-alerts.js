@@ -14,6 +14,7 @@
   var POLL_MODAL_MS = 30000;
   var POLL_LINK_MS = 5000;
   var FOCUS_DEBOUNCE_MS = 2000;
+  var TRIGGERED_COLLAPSED_LIMIT = 3;
   var TRIGGERED_VISIBLE_LIMIT = 10;
 
   var state = {
@@ -654,46 +655,52 @@
 
     var trigHtml = '';
     if (state.triggered.length) {
+      var hasExtraTriggered = state.triggered.length > TRIGGERED_COLLAPSED_LIMIT;
+      var expandBtnHtml = hasExtraTriggered
+        ? '<button type="button" class="eb-tga-btn eb-tga-btn-secondary eb-tga-btn-sm" data-toggle-triggered="1">' +
+            (state.triggeredExpanded
+              ? 'Recolher'
+              : 'Expandir (+' + (state.triggered.length - TRIGGERED_COLLAPSED_LIMIT) + ')') +
+          '</button>'
+        : '';
+
       var trigHeader =
         '<div class="eb-tga-section-head">' +
           '<div class="eb-tga-section-title">Últimos disparados (' + state.triggered.length + ')</div>' +
-          '<button type="button" class="eb-tga-btn eb-tga-btn-secondary eb-tga-btn-sm" data-toggle-triggered="1">' +
-            (state.triggeredExpanded ? 'Recolher' : 'Expandir') +
-          '</button>' +
+          expandBtnHtml +
         '</div>';
 
-      if (state.triggeredExpanded) {
-        var visibleTriggered = state.showAllTriggered
-          ? state.triggered
-          : state.triggered.slice(0, TRIGGERED_VISIBLE_LIMIT);
-        var toggleHistoryHtml = state.triggered.length > TRIGGERED_VISIBLE_LIMIT
-          ? '<button type="button" class="eb-tga-history-toggle" data-toggle-history="1">' +
-              (state.showAllTriggered ? 'Mostrar menos' : 'Ver histórico completo (' + state.triggered.length + ')') +
-            '</button>'
-          : '';
+      var visibleTriggered = !state.triggeredExpanded
+        ? state.triggered.slice(0, TRIGGERED_COLLAPSED_LIMIT)
+        : (state.showAllTriggered
+            ? state.triggered
+            : state.triggered.slice(0, TRIGGERED_VISIBLE_LIMIT));
 
-        trigHtml =
-          trigHeader +
-          '<div class="eb-tga-list">' + visibleTriggered.map(function (t) {
-            var dirText = t.direction === 'ABOVE' ? 'Acima de' : 'Abaixo de';
-            var targetFormatted = formatPriceByMarket(t.targetPrice, t.market) || t.targetPriceFormatted;
-            var trigPriceNum = t.triggeredPrice != null ? t.triggeredPrice : t.targetPrice;
-            var trigFormatted = formatPriceByMarket(trigPriceNum, t.market) || t.triggeredPriceFormatted || targetFormatted;
-            var when = t.triggeredAt ? new Date(t.triggeredAt).toLocaleString('pt-BR') : '';
-            var metaText = 'Preço no disparo: ' + trigFormatted + (when ? ' · ' + when : '');
-            return (
-              '<div class="eb-tga-item">' +
-                '<div class="eb-tga-item-main">' +
-                  '<div class="eb-tga-item-title">' + escapeHtml(t.ticker) + ' · ' + dirText + ' ' + escapeHtml(targetFormatted) + statusLabel('triggered') + '</div>' +
-                  '<div class="eb-tga-item-meta">' + escapeHtml(metaText) + '</div>' +
-                '</div>' +
-              '</div>'
-            );
-          }).join('') + '</div>' +
-          toggleHistoryHtml;
-      } else {
-        trigHtml = trigHeader;
-      }
+      var toggleHistoryHtml = (state.triggeredExpanded && state.triggered.length > TRIGGERED_VISIBLE_LIMIT)
+        ? '<button type="button" class="eb-tga-history-toggle" data-toggle-history="1">' +
+            (state.showAllTriggered ? 'Mostrar menos' : 'Ver histórico completo (' + state.triggered.length + ')') +
+          '</button>'
+        : '';
+
+      trigHtml =
+        trigHeader +
+        '<div class="eb-tga-list">' + visibleTriggered.map(function (t) {
+          var dirText = t.direction === 'ABOVE' ? 'Acima de' : 'Abaixo de';
+          var targetFormatted = formatPriceByMarket(t.targetPrice, t.market) || t.targetPriceFormatted;
+          var trigPriceNum = t.triggeredPrice != null ? t.triggeredPrice : t.targetPrice;
+          var trigFormatted = formatPriceByMarket(trigPriceNum, t.market) || t.triggeredPriceFormatted || targetFormatted;
+          var when = t.triggeredAt ? new Date(t.triggeredAt).toLocaleString('pt-BR') : '';
+          var metaText = 'Preço no disparo: ' + trigFormatted + (when ? ' · ' + when : '');
+          return (
+            '<div class="eb-tga-item">' +
+              '<div class="eb-tga-item-main">' +
+                '<div class="eb-tga-item-title">' + escapeHtml(t.ticker) + ' · ' + dirText + ' ' + escapeHtml(targetFormatted) + statusLabel('triggered') + '</div>' +
+                '<div class="eb-tga-item-meta">' + escapeHtml(metaText) + '</div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('') + '</div>' +
+        toggleHistoryHtml;
     }
 
     return (
