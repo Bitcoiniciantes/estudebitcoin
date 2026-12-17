@@ -34,16 +34,22 @@ test("parsePriceToScaled converte formatos pt-BR e US para inteiro 1e8 exato", (
   assert.equal(parsePriceToScaled("39,94"), 3994000000);
   assert.equal(parsePriceToScaled("R$ 95.000,50"), 9500050000000);
   assert.equal(parsePriceToScaled("USD 137.71"), 13771000000);
+  assert.equal(parsePriceToScaled("39.940"), 3994000000000);
+  assert.equal(parsePriceToScaled("1.250.000"), 125000000000000);
+  assert.equal(parsePriceToScaled("0.123"), 12300000);
+  assert.equal(parsePriceToScaled("2.500", { allowThousandsDot: false }), 250000000);
   assert.equal(parsePriceToScaled("0"), null);
   assert.equal(parsePriceToScaled("-10"), null);
   assert.equal(parsePriceToScaled("abc"), null);
   assert.equal(scaledToPrice(PRICE_SCALE), 1);
 });
 
-test("formatPriceByMarket formata por moeda e resolveAlertDirection calcula direcao", () => {
+test("formatPriceByMarket formata por moeda em pt-BR e resolveAlertDirection calcula direcao", () => {
   assert.equal(formatPriceByMarket(3994000000, "b3"), "R$ 39,94");
-  assert.equal(formatPriceByMarket(13771000000, "stock"), "USD 137.71");
-  assert.equal(formatPriceByMarket(4622425000000, "crypto"), "46,224.25 USDT");
+  assert.equal(formatPriceByMarket(13771000000, "stock"), "US$ 137,71");
+  assert.equal(formatPriceByMarket(4622425000000, "crypto"), "46.224,25 USDT");
+  assert.equal(formatPriceByMarket(450000, "crypto"), "0,0045 USDT");
+  assert.equal(formatPriceByMarket(50000000, "crypto"), "0,50 USDT");
 
   assert.equal(resolveAlertDirection(5000000000000, 4600000000000), "ABOVE");
   assert.equal(resolveAlertDirection(4000000000000, 4600000000000), "BELOW");
@@ -75,9 +81,12 @@ test("fetchAssetQuote busca crypto na MEXC (primaria) e b3/stock via Service Bin
   });
   assert.equal(cryptoQuote.priceScaled, 4622425000000);
   assert.equal(cryptoQuote.provider, "mexc");
+  assert.equal(cryptoQuote.quoteAt, 1700000060000);
+  assert.equal(cryptoQuote.lastCandleCloseAt, 1700000059999);
   assert.equal(cryptoQuote.candles.length, 1);
   assert.equal(cryptoQuote.candles[0].highScaled, 4630000000000);
   assert.ok(calledUrls[0].startsWith("https://api.mexc.com/"));
+  assert.ok(calledUrls[1].includes("limit=60"));
 
   const serviceUrls = [];
   const envWithBinding = {

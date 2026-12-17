@@ -193,6 +193,7 @@ test("Frescor por mercado: descarta >5m em Cripto/EUA, aceita 16m na B3 e descar
     providerSymbol: "PETR4.SA",
     target: 4000000000,
     direction: "ABOVE",
+    armedAt: now - 20 * 60 * 1000,
   });
   h.insertAlert({
     id: "vale-stale",
@@ -376,15 +377,16 @@ test("Tratamento de erro Telegram: 403 bloqueia link e pausa outros alertas; 429
 
   await runCronCycle(h.env, h.options);
 
-  // Verifica 403
+  // Verifica 403 -> pausa alerta reivindicado como paused_no_telegram para recuperacao posterior
   assert.equal(
     h.db.sqlite.prepare("SELECT status FROM telegram_links WHERE user_id = 'user-403'").get().status,
     "blocked"
   );
-  assert.equal(
-    h.db.sqlite.prepare("SELECT status, last_error FROM price_alerts WHERE id = 'a403-1'").get().status,
-    "failed"
-  );
+  const row403_1 = h.db.sqlite
+    .prepare("SELECT status, last_error FROM price_alerts WHERE id = 'a403-1'")
+    .get();
+  assert.equal(row403_1.status, "paused_no_telegram");
+  assert.equal(row403_1.last_error, "bot_blocked");
   assert.equal(
     h.db.sqlite.prepare("SELECT status FROM price_alerts WHERE id = 'a403-2'").get().status,
     "paused_no_telegram"
@@ -486,4 +488,233 @@ test("0 writes em price_alerts quando nenhum alerta dispara e limpeza de registr
     undefined
   );
   assert.equal(h.db.sqlite.prepare("SELECT COUNT(*) AS c FROM cron_runs").get().c, 1);
+});
+
+test("Caso QBTC11: cotacao com quoteAt anterior a armed_at nao dispara retroativamente", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+
+  h.insertAlert({
+    id: "qbtc11-1",
+    market: "b3",
+    ticker: "QBTC11",
+    providerSymbol: "QBTC11.SA",
+    target: 2000000000, // 20.00
+    direction: "ABOVE",
+    armedPrice: 1950000000,
+    armedAt: now - 60_000, // criado ha 1 min
+  });
+
+  // Cotacao B3 com delay de 15 min (anterior a armed_at) ja acima do alvo
+  h.setQuote("QBTC11.SA", {
+    priceScaled: 2100000000,
+    quoteAt: now - 15 * 60 * 1000,
+    provider: "bitcoiniciantes-ia",
+    candles: [],
+  });
+
+  const res = await runCronCycle(h.env, h.options);
+  assert.equal(res.assetsChecked, 1);
+  assert.equal(res.staleQuotes, 0);
+  assert.equal(res.alertsSent, 0);
+  assert.equal(h.sentMessages.length, 0);
+
+  const row = h.db.sqlite
+    .prepare("SELECT status FROM price_alerts WHERE id = 'qbtc11-1'")
+    .get();
+  assert.equal(row.status, "active");
+});
+
+test("Vela de 15M entre checagens de 5 min dispara por high/low e ignora vela aberta antes de armed_at", () => {
+  const T = 1_700_000_000_000;
+  const prevCheckedAt = T + 5 * 60 * 1000;
+
+  const alertAbove = {
+    market: "b3",
+    target_price_scaled: 5000000000,
+    direction: "ABOVE",
+    armed_at: T,
+  };
+
+  // Vela de 15M abriu em T (sem closeTime explicito -> T + 15min > prevCheckedAt) e tocou high >= target
+  const resAbove = evaluateAlertTrigger(
+    alertAbove,
+    {
+      priceScaled: 4800000000,
+      quoteAt: prevCheckedAt + 60_000,
+      candles: [
+        {
+          openTime: T,
+          highScaled: 5050000000,
+          lowScaled: 4750000000,
+        },
+      ],
+    },
+    prevCheckedAt
+  );
+  assert.equal(resAbove.triggered, true);
+  assert.equal(resAbove.triggerPriceScaled, 5050000000);
+
+  // Vela aberta antes de armed_at (T - 1ms) nao dispara mesmo com closeTime > prevCheckedAt
+  const resBeforeArmed = evaluateAlertTrigger(
+    alertAbove,
+    {
+      priceScaled: 4800000000,
+      quoteAt: prevCheckedAt + 60_000,
+      candles: [
+        {
+          openTime: T - 1,
+          highScaled: 5200000000,
+          lowScaled: 4700000000,
+        },
+      ],
+    },
+    prevCheckedAt
+  );
+  assert.equal(resBeforeArmed.triggered, false);
+
+  // Caso BELOW com lowScaled <= target em vela 15M entre checagens
+  const alertBelow = {
+    market: "stock",
+    target_price_scaled: 10000000000,
+    direction: "BELOW",
+    armed_at: T,
+  };
+  const resBelow = evaluateAlertTrigger(
+    alertBelow,
+    {
+      priceScaled: 10200000000,
+      quoteAt: prevCheckedAt + 60_000,
+      candles: [
+        {
+          openTime: T + 60_000,
+          highScaled: 10400000000,
+          lowScaled: 9900000000,
+        },
+      ],
+    },
+    prevCheckedAt
+  );
+  assert.equal(resBelow.triggered, true);
+  assert.equal(resBelow.triggerPriceScaled, 9900000000);
+});
+
+test("Ticker cripto fresco com vela antiga (>5 min) nao marca stale_quote", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+  h.insertAlert({
+    id: "low-liq-1",
+    market: "crypto",
+    ticker: "LOWLIQ",
+    providerSymbol: "LOWLIQUSDT",
+    target: 200000000, // 2.00
+    direction: "ABOVE",
+    armedPrice: 150000000,
+    armedAt: now - 60_000,
+  });
+
+  // Ticker lido agora (quoteAt = now), mas ultima vela fechada ha 15 min
+  h.setQuote("LOWLIQUSDT", {
+    priceScaled: 160000000,
+    quoteAt: now,
+    lastCandleCloseAt: now - 15 * 60 * 1000,
+    provider: "mexc",
+    candles: [
+      {
+        openTime: now - 16 * 60 * 1000,
+        closeTime: now - 15 * 60 * 1000,
+        openScaled: 155000000,
+        highScaled: 160000000,
+        lowScaled: 150000000,
+        closeScaled: 158000000,
+      },
+    ],
+  });
+
+  const res = await runCronCycle(h.env, h.options);
+  assert.equal(res.assetsChecked, 1);
+  assert.equal(res.staleQuotes, 0);
+  const state = h.db.sqlite
+    .prepare("SELECT last_error FROM asset_monitor_state WHERE provider_symbol = 'LOWLIQUSDT'")
+    .get();
+  assert.equal(state.last_error, null);
+});
+
+test("Falha fatal em runCronCycle grava error_summary em cron_runs", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+
+  await assert.rejects(
+    () =>
+      runCronCycle(h.env, {
+        ...h.options,
+        isMarketOpen: () => {
+          throw new Error("boom_market_hours");
+        },
+      }),
+    /boom_market_hours/
+  );
+
+  const run = h.db.sqlite.prepare("SELECT * FROM cron_runs").get();
+  assert.ok(run);
+  assert.ok(String(run.error_summary).includes("boom_market_hours"));
+});
+
+test("Cron envia mensagem com acentuacao pt-BR e limpa telegram_link_tokens expirados/usados", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.linkUser("user-a", "chat-a");
+  h.insertAlert({
+    id: "ptbr-msg-1",
+    market: "crypto",
+    ticker: "BTC",
+    providerSymbol: "BTCUSDT",
+    target: 4597500000000, // 45.975,00
+    direction: "BELOW",
+    armedPrice: 4700000000000,
+    armedAt: now - 60_000,
+  });
+
+  h.db.sqlite
+    .prepare(
+      "INSERT INTO telegram_link_tokens (token_hash, user_id, expires_at, used_at) VALUES ('expired-h', 'user-a', ?, NULL)"
+    )
+    .run(now - 1000);
+  h.db.sqlite
+    .prepare(
+      "INSERT INTO telegram_link_tokens (token_hash, user_id, expires_at, used_at) VALUES ('used-h', 'user-a', ?, ?)"
+    )
+    .run(now + 60_000, now - 500);
+  h.db.sqlite
+    .prepare(
+      "INSERT INTO telegram_link_tokens (token_hash, user_id, expires_at, used_at) VALUES ('valid-h', 'user-a', ?, NULL)"
+    )
+    .run(now + 60_000);
+
+  h.setQuote("BTCUSDT", {
+    priceScaled: 4597000000000,
+    quoteAt: now,
+    provider: "mexc",
+    candles: [],
+  });
+
+  const res = await runCronCycle(h.env, h.options);
+  assert.equal(res.alertsSent, 1);
+  assert.ok(h.sentMessages[0].text.includes("Alerta de Preço EstudeBitcoin"));
+  assert.ok(h.sentMessages[0].text.includes("Condição: atingiu ou caiu abaixo de 45.975,00 USDT"));
+  assert.ok(h.sentMessages[0].text.includes("Preço observado: 45.970,00 USDT"));
+
+  assert.equal(
+    h.db.sqlite.prepare("SELECT * FROM telegram_link_tokens WHERE token_hash = 'expired-h'").get(),
+    undefined
+  );
+  assert.equal(
+    h.db.sqlite.prepare("SELECT * FROM telegram_link_tokens WHERE token_hash = 'used-h'").get(),
+    undefined
+  );
+  assert.ok(
+    h.db.sqlite.prepare("SELECT * FROM telegram_link_tokens WHERE token_hash = 'valid-h'").get()
+  );
 });

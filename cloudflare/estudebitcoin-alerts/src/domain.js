@@ -48,7 +48,8 @@ export function resolveProviderSymbol(ticker, market) {
 /**
  * Converte numero ou string (pt-BR ou en-US) para inteiro em escala fixa 1e8.
  */
-export function parsePriceToScaled(input) {
+export function parsePriceToScaled(input, options = {}) {
+  const allowThousandsDot = options?.allowThousandsDot !== false;
   let num;
 
   if (typeof input === "number") {
@@ -75,6 +76,11 @@ export function parsePriceToScaled(input) {
     } else if (hasComma) {
       // Ex: 39,94 -> 39.94
       cleaned = cleaned.replace(",", ".");
+    } else if (hasDot && allowThousandsDot) {
+      // Ex: 39.940 ou 1.250.000 -> milhar pt-BR (nao 0.123 nem 137.71)
+      if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(cleaned)) {
+        cleaned = cleaned.replace(/\./g, "");
+      }
     }
 
     if (!/^\d+(\.\d+)?$/.test(cleaned)) return null;
@@ -100,34 +106,36 @@ export function scaledToPrice(scaled) {
   return Number(scaled) / PRICE_SCALE;
 }
 
+function formatPtBrNumber(price) {
+  if (price >= 1) {
+    return price.toLocaleString("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+  }
+  const fixed = price.toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
+  const parts = fixed.split(".");
+  const intPart = parts[0] || "0";
+  const decPart = (parts[1] || "").padEnd(2, "0");
+  return `${intPart},${decPart}`;
+}
+
 export function formatPriceByMarket(scaled, market) {
   const price = scaledToPrice(scaled);
   if (price === null) return "";
 
   const m = normalizeMarket(market);
+  const formatted = formatPtBrNumber(price);
+
   if (m === "b3") {
-    return `R$ ${price.toLocaleString("pt-BR", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
+    return `R$ ${formatted}`;
   }
 
   if (m === "stock") {
-    return `USD ${price.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })}`;
+    return `US$ ${formatted}`;
   }
 
-  if (price >= 1) {
-    return `${price.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    })} USDT`;
-  }
-
-  const fixed = price.toFixed(8).replace(/0+$/, "").replace(/\.$/, "");
-  return `${fixed} USDT`;
+  return `${formatted} USDT`;
 }
 
 export function resolveAlertDirection(targetPriceScaled, currentPriceScaled) {

@@ -15,7 +15,7 @@ function getNow(options) {
 
 function getMaxAssetsPerRun(env) {
   const n = Number(env?.MAX_ASSETS_PER_RUN);
-  return Number.isInteger(n) && n > 0 ? n : 20;
+  return Number.isInteger(n) && n > 0 ? n : 15;
 }
 
 function getMaxQuoteAgeMs(market, env) {
@@ -43,21 +43,29 @@ export function evaluateAlertTrigger(alert, quote, prevCheckedAt = 0) {
   const target = alert.target_price_scaled;
   const direction = alert.direction;
   const current = quote.priceScaled;
+  const armedAt = Number(alert.armed_at);
 
   const isHit = (price) => {
     if (!Number.isFinite(price) || price <= 0) return false;
     return direction === "ABOVE" ? price >= target : price <= target;
   };
 
-  if (isHit(current)) {
+  const quoteAt = Number(quote?.quoteAt);
+  if (Number.isFinite(quoteAt) && quoteAt >= armedAt && isHit(current)) {
     return { triggered: true, triggerPriceScaled: current };
   }
 
+  const candlePeriodMs = alert.market === "crypto" ? 60 * 1000 : 15 * 60 * 1000;
+  const prevChecked = Number(prevCheckedAt || 0);
   const candles = Array.isArray(quote.candles) ? quote.candles : [];
   for (const candle of candles) {
     if (!candle || !Number.isFinite(candle.openTime)) continue;
-    // Regra estrita: apenas candles abertos APOS armed_at e APOS last_checked_at usam high/low
-    if (candle.openTime > alert.armed_at && candle.openTime > (prevCheckedAt || 0)) {
+    const closeTime =
+      Number.isFinite(candle.closeTime) && candle.closeTime > 0
+        ? candle.closeTime
+        : candle.openTime + candlePeriodMs;
+    // Regra estrita: apenas candles abertos a partir de armed_at cujo fechamento e posterior a prevCheckedAt
+    if (candle.openTime >= armedAt && closeTime > prevChecked) {
       const candidate = direction === "ABOVE" ? candle.highScaled : candle.lowScaled;
       if (isHit(candidate)) {
         return { triggered: true, triggerPriceScaled: candidate };
@@ -142,10 +150,10 @@ function buildAlertMessage(alert, triggerPriceScaled) {
   const targetStr = formatPriceByMarket(alert.target_price_scaled, alert.market);
   const currentStr = formatPriceByMarket(triggerPriceScaled, alert.market);
   return (
-    `🔔 Alerta de Preco EstudeBitcoin\n\n` +
+    `🔔 Alerta de Preço EstudeBitcoin\n\n` +
     `Ativo: ${alert.ticker} (${alert.market.toUpperCase()})\n` +
-    `Condicao: ${dirLabel} ${targetStr}\n` +
-    `Preco observado: ${currentStr}`
+    `Condição: ${dirLabel} ${targetStr}\n` +
+    `Preço observado: ${currentStr}`
   );
 }
 
@@ -185,7 +193,7 @@ async function deliverClaimedAlert(env, claimed, chatId, triggerPriceScaled, quo
       ).bind(now, claimed.user_id),
       env.DB.prepare(
         `UPDATE price_alerts
-         SET status = 'failed', lease_expires_at = NULL, last_error = 'bot_blocked', updated_at = ?
+         SET status = 'paused_no_telegram', lease_expires_at = NULL, last_error = 'bot_blocked', updated_at = ?
          WHERE id = ?`
       ).bind(now, claimed.id),
       env.DB.prepare(
@@ -420,6 +428,9 @@ export async function runCronCycle(env, options = {}) {
       env.DB.prepare(
         "DELETE FROM telegram_processed_updates WHERE processed_at < ?"
       ).bind(cutoff),
+      env.DB.prepare(
+        "DELETE FROM telegram_link_tokens WHERE expires_at < ? OR used_at IS NOT NULL"
+      ).bind(finishedAt),
     ]);
 
     logger.info("cron_completed", {
@@ -441,6 +452,30 @@ export async function runCronCycle(env, options = {}) {
       staleQuotes,
     };
   } catch (err) {
+    const finishedAt = getNow(options);
+    const fatalMsg = `fatal: ${String(err?.message || err).slice(0, 300)}`;
+    const fatalSummary = (errors.length ? `${errors.join("; ")}; ${fatalMsg}` : fatalMsg).slice(0, 500);
+    try {
+      await env.DB.prepare(
+        `INSERT INTO cron_runs (
+          id, started_at, finished_at, assets_checked, alerts_claimed, alerts_sent, alerts_failed, stale_quotes, error_summary
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(
+          runId,
+          now,
+          finishedAt,
+          assetsChecked,
+          alertsClaimed,
+          alertsSent,
+          alertsFailed,
+          staleQuotes,
+          fatalSummary
+        )
+        .run();
+    } catch (recordErr) {
+      logger.error("cron_fatal_record_failed", { runId, err: recordErr });
+    }
     logger.error("cron_fatal_error", { runId, err });
     throw err;
   }

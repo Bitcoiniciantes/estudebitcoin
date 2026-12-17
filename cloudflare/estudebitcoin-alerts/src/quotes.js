@@ -41,10 +41,10 @@ function mapSpotKlines(rawKlines) {
     if (!Array.isArray(k) || k.length < 7) continue;
     const openTime = Number(k[0]);
     const closeTime = Number(k[6]);
-    const openScaled = parsePriceToScaled(k[1]);
-    const highScaled = parsePriceToScaled(k[2]);
-    const lowScaled = parsePriceToScaled(k[3]);
-    const closeScaled = parsePriceToScaled(k[4]);
+    const openScaled = parsePriceToScaled(k[1], { allowThousandsDot: false });
+    const highScaled = parsePriceToScaled(k[2], { allowThousandsDot: false });
+    const lowScaled = parsePriceToScaled(k[3], { allowThousandsDot: false });
+    const closeScaled = parsePriceToScaled(k[4], { allowThousandsDot: false });
     if (
       !Number.isFinite(openTime) ||
       !Number.isFinite(closeTime) ||
@@ -73,10 +73,10 @@ function mapServiceCandles(rawCandles) {
   for (const c of rawCandles) {
     if (!c || typeof c !== "object") continue;
     const openTime = parseTimestampMs(c.time, 0);
-    const openScaled = parsePriceToScaled(c.open);
-    const highScaled = parsePriceToScaled(c.high);
-    const lowScaled = parsePriceToScaled(c.low);
-    const closeScaled = parsePriceToScaled(c.close);
+    const openScaled = parsePriceToScaled(c.open, { allowThousandsDot: false });
+    const highScaled = parsePriceToScaled(c.high, { allowThousandsDot: false });
+    const lowScaled = parsePriceToScaled(c.low, { allowThousandsDot: false });
+    const closeScaled = parsePriceToScaled(c.close, { allowThousandsDot: false });
     if (!openTime || !openScaled || !highScaled || !lowScaled || !closeScaled) {
       continue;
     }
@@ -101,26 +101,28 @@ async function fetchSpotExchangeQuote({
   const fetchFn = options.fetch || fetch;
   const now = typeof options.now === "function" ? options.now() : Date.now();
   const tickerData = await fetchJsonWithTimeout(fetchFn, tickerUrl);
-  const priceScaled = parsePriceToScaled(tickerData?.price);
+  const priceScaled = parsePriceToScaled(tickerData?.price, { allowThousandsDot: false });
   if (!priceScaled) {
     throw new Error(`Cotacao cripto invalida para ${providerSymbol} (${provider}).`);
   }
 
   let candles = [];
-  let quoteAt = now;
+  const quoteAt = now;
+  let lastCandleCloseAt = null;
 
   if (options.includeCandles && klinesUrl) {
     const klinesData = await fetchJsonWithTimeout(fetchFn, klinesUrl);
     candles = mapSpotKlines(klinesData);
     if (candles.length > 0) {
       const last = candles[candles.length - 1];
-      quoteAt = Math.min(now, last.closeTime || last.openTime || now);
+      lastCandleCloseAt = last.closeTime || last.openTime || null;
     }
   }
 
   return {
     priceScaled,
     quoteAt,
+    lastCandleCloseAt,
     provider,
     candles,
   };
@@ -137,7 +139,7 @@ async function fetchOkxQuote(providerSymbol, options) {
   )}`;
   const payload = await fetchJsonWithTimeout(fetchFn, url);
   const item = Array.isArray(payload?.data) ? payload.data[0] : null;
-  const priceScaled = parsePriceToScaled(item?.last);
+  const priceScaled = parsePriceToScaled(item?.last, { allowThousandsDot: false });
   if (!priceScaled) {
     throw new Error(`Cotacao cripto invalida para ${providerSymbol} (okx).`);
   }
@@ -161,7 +163,7 @@ async function fetchCryptoQuote(providerSymbol, env, options) {
         fetchSpotExchangeQuote({
           provider: "mexc",
           tickerUrl: `https://api.mexc.com/api/v3/ticker/price?symbol=${encoded}`,
-          klinesUrl: `https://api.mexc.com/api/v3/klines?symbol=${encoded}&interval=1m&limit=5`,
+          klinesUrl: `https://api.mexc.com/api/v3/klines?symbol=${encoded}&interval=1m&limit=60`,
           providerSymbol,
           options,
         }),
@@ -172,7 +174,7 @@ async function fetchCryptoQuote(providerSymbol, env, options) {
         fetchSpotExchangeQuote({
           provider: "binance_vision",
           tickerUrl: `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encoded}`,
-          klinesUrl: `https://data-api.binance.vision/api/v3/klines?symbol=${encoded}&interval=1m&limit=10`,
+          klinesUrl: `https://data-api.binance.vision/api/v3/klines?symbol=${encoded}&interval=1m&limit=60`,
           providerSymbol,
           options,
         }),
@@ -222,7 +224,7 @@ async function fetchTraditionalQuote(providerSymbol, env, options) {
   const match = quotes.find(
     (item) => String(item?.symbol || "").toUpperCase() === providerSymbol.toUpperCase()
   );
-  const priceScaled = parsePriceToScaled(match?.price);
+  const priceScaled = parsePriceToScaled(match?.price, { allowThousandsDot: false });
   if (!priceScaled) {
     throw new Error(`Cotacao indisponivel para ${providerSymbol}.`);
   }

@@ -136,6 +136,23 @@ export async function handlePostTelegramLinkStart(request, env, options = {}) {
   }
 
   const now = getNow(options);
+  const pendingRow = await env.DB.prepare(
+    "SELECT COUNT(*) AS total FROM telegram_link_tokens WHERE user_id = ? AND used_at IS NULL AND expires_at >= ?"
+  )
+    .bind(auth.user.uid, now)
+    .first();
+  if (Number(pendingRow?.total || 0) >= 3) {
+    return jsonResponse(
+      request,
+      env,
+      {
+        error: "Muitos links de vínculo pendentes. Use um link já gerado ou aguarde alguns minutos.",
+        code: "TOO_MANY_PENDING_LINK_TOKENS",
+      },
+      429
+    );
+  }
+
   const expiresAt = now + LINK_TOKEN_TTL_MS;
   const token = generateLinkToken();
   const tokenHash = await sha256Hex(token);
@@ -159,6 +176,9 @@ export async function handleDeleteTelegramLink(request, env, options = {}) {
   const now = getNow(options);
   await env.DB.batch([
     env.DB.prepare("DELETE FROM telegram_links WHERE user_id = ?").bind(
+      auth.user.uid
+    ),
+    env.DB.prepare("DELETE FROM telegram_link_tokens WHERE user_id = ?").bind(
       auth.user.uid
     ),
     env.DB.prepare(
@@ -334,6 +354,9 @@ async function handleUnlinkCommand({ env, options, logger, updateId, chatId, now
       "INSERT INTO telegram_processed_updates (update_id, processed_at) VALUES (?, ?)"
     ).bind(updateId, now),
     env.DB.prepare("DELETE FROM telegram_links WHERE user_id = ?").bind(
+      link.user_id
+    ),
+    env.DB.prepare("DELETE FROM telegram_link_tokens WHERE user_id = ?").bind(
       link.user_id
     ),
     env.DB.prepare(

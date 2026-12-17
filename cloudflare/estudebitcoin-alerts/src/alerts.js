@@ -23,7 +23,7 @@ function getMaxActiveAlerts(env) {
 
 function isUniqueConstraintError(err) {
   const msg = String(err?.message || "").toLowerCase();
-  return msg.includes("unique") || msg.includes("constraint");
+  return msg.includes("unique constraint failed");
 }
 
 function serializeAlert(row) {
@@ -33,6 +33,7 @@ function serializeAlert(row) {
     ticker: row.ticker,
     providerSymbol: row.provider_symbol,
     targetPriceScaled: row.target_price_scaled,
+    target_price_scaled: row.target_price_scaled,
     targetPrice: scaledToPrice(row.target_price_scaled),
     targetPriceFormatted: formatPriceByMarket(row.target_price_scaled, row.market),
     direction: row.direction,
@@ -41,12 +42,19 @@ function serializeAlert(row) {
     armedPrice: scaledToPrice(row.armed_price_scaled),
     armedAt: row.armed_at,
     triggeredPriceScaled: row.triggered_price_scaled ?? null,
+    triggered_price_scaled: row.triggered_price_scaled ?? null,
     triggeredPrice:
       row.triggered_price_scaled != null
         ? scaledToPrice(row.triggered_price_scaled)
         : null,
+    triggeredPriceFormatted:
+      row.triggered_price_scaled != null
+        ? formatPriceByMarket(row.triggered_price_scaled, row.market)
+        : null,
     triggeredQuoteAt: row.triggered_quote_at ?? null,
+    triggered_quote_at: row.triggered_quote_at ?? null,
     triggeredAt: row.triggered_at ?? null,
+    triggered_at: row.triggered_at ?? null,
     lastError: row.last_error ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -103,7 +111,7 @@ export async function handleListAlerts(request, env, options = {}) {
     `SELECT * FROM price_alerts
      WHERE user_id = ? AND status = 'triggered'
      ORDER BY triggered_at DESC, updated_at DESC
-     LIMIT 20`
+     LIMIT 50`
   )
     .bind(auth.user.uid)
     .all();

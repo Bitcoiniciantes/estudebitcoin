@@ -336,3 +336,43 @@ test("DELETE /api/account/alerts-data remove todos os dados do usuario no D1 sem
     1
   );
 });
+
+test("GET /api/alerts retorna campos de auditoria completos nos disparos", async () => {
+  const h = createHarness(10_000_000);
+  h.linkTelegram("user-a", "chat-a", "active");
+  const tokenA = await signUserToken("user-a");
+
+  h.db.sqlite
+    .prepare(
+      `INSERT INTO price_alerts (
+        id, user_id, market, ticker, provider_symbol,
+        target_price_scaled, direction, status,
+        armed_price_scaled, armed_at,
+        triggered_price_scaled, triggered_quote_at, triggered_at,
+        created_at, updated_at
+      ) VALUES (
+        'trig-audit-1', 'user-a', 'crypto', 'BTC', 'BTCUSDT',
+        4597500000000, 'BELOW', 'triggered',
+        4700000000000, 9000000,
+        4597000000000, 9500000, 9500500,
+        9000000, 9500500
+      )`
+    )
+    .run();
+
+  const res = await apiRequest(h.worker, h.env, {
+    method: "GET",
+    path: "/api/alerts",
+    token: tokenA,
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.triggered.length, 1);
+  const item = body.triggered[0];
+  assert.equal(item.direction, "BELOW");
+  assert.equal(item.target_price_scaled, 4597500000000);
+  assert.equal(item.triggered_price_scaled, 4597000000000);
+  assert.equal(item.triggered_quote_at, 9500000);
+  assert.equal(item.triggered_at, 9500500);
+  assert.equal(item.triggeredPriceFormatted, "45.970,00 USDT");
+});

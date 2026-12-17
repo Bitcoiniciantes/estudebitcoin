@@ -472,3 +472,79 @@ test("DELETE /api/telegram/link e /desvincular removem vinculo e pausam alertas 
   );
   assert.ok(sentMessages[0].text.includes("desvinculado"));
 });
+
+test("DELETE /api/telegram/link e /desvincular apagam tokens pendentes e link-start limita a 3 ativos", async () => {
+  const { worker, env, db } = createHarness(60_000_000);
+  const jwtA = await signUserToken("user-a");
+
+  for (let i = 0; i < 3; i += 1) {
+    const r = await worker.fetch(
+      new Request("https://alerts.example.com/api/telegram/link-start", {
+        method: "POST",
+        headers: { Origin: ORIGIN, Authorization: `Bearer ${jwtA}` },
+      }),
+      env
+    );
+    assert.equal(r.status, 200);
+  }
+
+  // 4o token pendente -> 429
+  const r4 = await worker.fetch(
+    new Request("https://alerts.example.com/api/telegram/link-start", {
+      method: "POST",
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${jwtA}` },
+    }),
+    env
+  );
+  assert.equal(r4.status, 429);
+  assert.equal((await r4.json()).code, "TOO_MANY_PENDING_LINK_TOKENS");
+
+  // DELETE /api/telegram/link remove os tokens pendentes do usuario
+  const delRes = await worker.fetch(
+    new Request("https://alerts.example.com/api/telegram/link", {
+      method: "DELETE",
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${jwtA}` },
+    }),
+    env
+  );
+  assert.equal(delRes.status, 200);
+  assert.equal(
+    db.sqlite.prepare("SELECT COUNT(*) AS c FROM telegram_link_tokens WHERE user_id = 'user-a'").get().c,
+    0
+  );
+
+  // /desvincular tambem limpa tokens pendentes do usuario
+  db.sqlite
+    .prepare(
+      "INSERT INTO telegram_links (user_id, telegram_chat_id, telegram_username, status, linked_at, updated_at) VALUES ('user-b', '999003', 'b', 'active', 1000, 1000)"
+    )
+    .run();
+  db.sqlite
+    .prepare(
+      "INSERT INTO telegram_link_tokens (token_hash, user_id, expires_at, used_at) VALUES ('tok-b-1', 'user-b', 9999999999, NULL)"
+    )
+    .run();
+
+  const unlinkRes = await worker.fetch(
+    new Request("https://alerts.example.com/api/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 7001,
+        message: {
+          chat: { id: 999003, type: "private" },
+          text: "/desvincular",
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(unlinkRes.status, 200);
+  assert.equal(
+    db.sqlite.prepare("SELECT COUNT(*) AS c FROM telegram_link_tokens WHERE user_id = 'user-b'").get().c,
+    0
+  );
+});

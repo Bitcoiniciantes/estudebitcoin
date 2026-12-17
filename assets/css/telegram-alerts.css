@@ -299,6 +299,17 @@
   color: #a7f3d0;
 }
 
+.eb-tga-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 14px 0 8px;
+}
+.eb-tga-section-head .eb-tga-section-title {
+  margin: 0;
+}
 .eb-tga-section-title {
   margin: 14px 0 8px;
   font-size: 13px;
@@ -306,6 +317,26 @@
   color: #d1d5db;
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+.eb-tga-edit-preview {
+  font-size: 11px;
+  color: #9ca3af;
+  margin-top: 2px;
+}
+.eb-tga-history-toggle {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  align-self: flex-start;
+}
+.eb-tga-history-toggle:hover {
+  color: #f7931a;
 }
 .eb-tga-list {
   display: flex;
