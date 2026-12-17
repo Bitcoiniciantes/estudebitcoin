@@ -15,7 +15,7 @@ function getNow(options) {
 
 function getMaxAssetsPerRun(env) {
   const n = Number(env?.MAX_ASSETS_PER_RUN);
-  return Number.isInteger(n) && n > 0 ? n : 15;
+  return Number.isInteger(n) && n > 0 ? n : 10;
 }
 
 function getMaxQuoteAgeMs(market, env) {

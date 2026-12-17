@@ -26,7 +26,7 @@ crons = ["*/5 * * * *"]
 FIREBASE_PROJECT_ID = "mural-bitcoiniciantes"
 CRON_ENABLED = "true"
 MAX_ACTIVE_ALERTS_PER_USER = "30"
-MAX_ASSETS_PER_RUN = "15"
+MAX_ASSETS_PER_RUN = "10"
 ALLOWED_ORIGINS = "https://estudebitcoin.pages.dev"
 # Preencher com o @username (sem @) do bot exclusivo antes do deploy da Fase 2.
 # Secrets obrigatorios via `wrangler secret put`: TELEGRAM_BOT_TOKEN e TELEGRAM_WEBHOOK_SECRET
