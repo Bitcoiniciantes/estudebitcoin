@@ -1298,6 +1298,24 @@
       display: block;
       pointer-events: none;
     }
+    #conversor .preev__container[data-fs-mode="pseudo"] :is(#preev-mfs-prev, #preev-mfs-next),
+    #conversor .preev__container[data-fs-mode="pseudo"][data-chart-theme="light"] :is(#preev-mfs-prev, #preev-mfs-next) {
+      background: #FF8400;
+      border-color: #FF6B00;
+      color: #FFFFFF;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] :is(#preev-mfs-prev, #preev-mfs-next):hover:not(:disabled),
+    #conversor .preev__container[data-fs-mode="pseudo"] :is(#preev-mfs-prev, #preev-mfs-next):active:not(:disabled) {
+      background: #E65F00;
+      border-color: #FF6B00;
+      color: #FFFFFF;
+    }
+    #conversor .preev__container[data-fs-mode="pseudo"] :is(#preev-mfs-prev, #preev-mfs-next):disabled {
+      background: #FF8400;
+      border-color: #FF6B00;
+      color: #FFFFFF;
+      opacity: 0.4;
+    }
     /* Ajustes de paisagem limitados estritamente ao fullscreen ativo */
     @media (orientation: landscape) and (max-height: 540px) {
       #conversor .preev__container[data-fs-mode="pseudo"] {
