@@ -241,7 +241,7 @@ test("Fluxo completo: /start valido vincula, update_id duplicado e ignorado, tok
   assert.equal(reuseRes.status, 200);
   assert.equal((await reuseRes.json()).action, "start_used_token");
   assert.equal(sentMessages.length, 2);
-  assert.ok(sentMessages[1].text.includes("ja foi utilizado"));
+  assert.ok(sentMessages[1].text.includes("já foi utilizado"));
   assert.equal(
     db.sqlite.prepare("SELECT COUNT(*) AS c FROM telegram_links").get().c,
     1

@@ -50,14 +50,14 @@ test("formatPriceByMarket formata por moeda e resolveAlertDirection calcula dire
   assert.equal(resolveAlertDirection(4600000000000, 4600000000000), null);
 });
 
-test("fetchAssetQuote busca crypto na Binance Vision e b3/stock via Service Binding QUOTES_SERVICE com period=15M", async () => {
+test("fetchAssetQuote busca crypto na MEXC (primaria) e b3/stock via Service Binding QUOTES_SERVICE com period=15M", async () => {
   const calledUrls = [];
   const mockFetch = async (url) => {
     calledUrls.push(String(url));
-    if (String(url).includes("/ticker/price")) {
+    if (String(url).startsWith("https://api.mexc.com/api/v3/ticker/price")) {
       return new Response(JSON.stringify({ symbol: "BTCUSDT", price: "46224.25000000" }), { status: 200 });
     }
-    if (String(url).includes("/klines")) {
+    if (String(url).startsWith("https://api.mexc.com/api/v3/klines")) {
       return new Response(
         JSON.stringify([
           [1700000000000, "46100", "46300", "46050", "46224.25", "10", 1700000059999],
@@ -74,10 +74,10 @@ test("fetchAssetQuote busca crypto na Binance Vision e b3/stock via Service Bind
     now: () => 1700000060000,
   });
   assert.equal(cryptoQuote.priceScaled, 4622425000000);
-  assert.equal(cryptoQuote.provider, "binance_vision");
+  assert.equal(cryptoQuote.provider, "mexc");
   assert.equal(cryptoQuote.candles.length, 1);
   assert.equal(cryptoQuote.candles[0].highScaled, 4630000000000);
-  assert.ok(calledUrls[0].startsWith("https://data-api.binance.vision/"));
+  assert.ok(calledUrls[0].startsWith("https://api.mexc.com/"));
 
   const serviceUrls = [];
   const envWithBinding = {
@@ -121,4 +121,43 @@ test("fetchAssetQuote busca crypto na Binance Vision e b3/stock via Service Bind
   assert.equal(b3Quote.provider, "bitcoiniciantes-ia");
   assert.equal(b3Quote.candles.length, 1);
   assert.ok(serviceUrls.some((u) => u.includes("period=15M")));
+});
+
+test("fetchAssetQuote cripto faz fallback MEXC (451) -> Binance Vision -> OKX", async () => {
+  // 1) MEXC 451 -> Binance Vision 200
+  const binanceQuote = await fetchAssetQuote("crypto", "BTCUSDT", {}, {
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("api.mexc.com")) return new Response("blocked", { status: 451 });
+      if (u.includes("data-api.binance.vision/api/v3/ticker/price")) {
+        return new Response(JSON.stringify({ symbol: "BTCUSDT", price: "47000.50" }), { status: 200 });
+      }
+      return new Response("err", { status: 500 });
+    },
+    includeCandles: false,
+    now: () => 1700000000000,
+  });
+  assert.equal(binanceQuote.provider, "binance_vision");
+  assert.equal(binanceQuote.priceScaled, 4700050000000);
+
+  // 2) MEXC 503 + Binance 451 -> OKX 200
+  const okxQuote = await fetchAssetQuote("crypto", "BTCUSDT", {}, {
+    fetch: async (url) => {
+      const u = String(url);
+      if (u.includes("api.mexc.com")) return new Response("down", { status: 503 });
+      if (u.includes("data-api.binance.vision")) return new Response("blocked", { status: 451 });
+      if (u.includes("www.okx.com/api/v5/market/ticker?instId=BTC-USDT")) {
+        return new Response(
+          JSON.stringify({ code: "0", data: [{ instId: "BTC-USDT", last: "47123.45", ts: "1700000005000" }] }),
+          { status: 200 }
+        );
+      }
+      return new Response("err", { status: 404 });
+    },
+    includeCandles: false,
+    now: () => 1700000010000,
+  });
+  assert.equal(okxQuote.provider, "okx");
+  assert.equal(okxQuote.priceScaled, 4712345000000);
+  assert.equal(okxQuote.quoteAt, 1700000005000);
 });

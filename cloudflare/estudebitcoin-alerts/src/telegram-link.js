@@ -175,7 +175,7 @@ async function handleStartCommand({ env, options, logger, updateId, chatId, user
     await safeSendTelegram(
       env,
       chatId,
-      "Para vincular sua conta do EstudeBitcoin, acesse o site, faca login e clique em 'Conectar Telegram'.",
+      "Para vincular sua conta do EstudeBitcoin, acesse o site, faça login e clique em 'Conectar Telegram'.",
       options,
       logger
     );
@@ -194,7 +194,7 @@ async function handleStartCommand({ env, options, logger, updateId, chatId, user
     await safeSendTelegram(
       env,
       chatId,
-      "Link de vinculo invalido. Gere um novo link no EstudeBitcoin e tente novamente.",
+      "Link de vínculo inválido. Gere um novo link no EstudeBitcoin e tente novamente.",
       options,
       logger
     );
@@ -206,7 +206,7 @@ async function handleStartCommand({ env, options, logger, updateId, chatId, user
     await safeSendTelegram(
       env,
       chatId,
-      "Este link ja foi utilizado. Gere um novo link no EstudeBitcoin para vincular novamente.",
+      "Este link já foi utilizado. Gere um novo link no EstudeBitcoin para vincular novamente.",
       options,
       logger
     );
@@ -236,7 +236,7 @@ async function handleStartCommand({ env, options, logger, updateId, chatId, user
     await safeSendTelegram(
       env,
       chatId,
-      "Este chat do Telegram ja esta vinculado a outra conta do EstudeBitcoin. Envie /desvincular aqui antes de conectar uma nova conta.",
+      "Este chat do Telegram já está vinculado a outra conta do EstudeBitcoin. Envie /desvincular aqui antes de conectar uma nova conta.",
       options,
       logger
     );
@@ -264,7 +264,7 @@ async function handleStartCommand({ env, options, logger, updateId, chatId, user
   await safeSendTelegram(
     env,
     chatId,
-    "Conta EstudeBitcoin vinculada com sucesso! Seus alertas de preco-alvo 24/7 serao enviados por aqui.\n\nComandos uteis:\n/status - ver status e alertas ativos\n/desvincular - desconectar este Telegram",
+    "Conta EstudeBitcoin vinculada com sucesso! Seus alertas de preço-alvo 24/7 serão enviados por aqui.\n\nComandos úteis:\n/status - ver status e alertas ativos\n/desvincular - desconectar este Telegram",
     options,
     logger
   );
@@ -285,7 +285,7 @@ async function handleStatusCommand({ env, options, logger, updateId, chatId, now
     await safeSendTelegram(
       env,
       chatId,
-      "Este chat nao esta vinculado a nenhuma conta do EstudeBitcoin. Acesse o site para conectar.",
+      "Este chat não está vinculado a nenhuma conta do EstudeBitcoin. Acesse o site para conectar.",
       options,
       logger
     );
@@ -302,7 +302,7 @@ async function handleStatusCommand({ env, options, logger, updateId, chatId, now
   await safeSendTelegram(
     env,
     chatId,
-    `Status do vinculo: ${link.status === "active" ? "ativo" : link.status}.\nAlertas ativos no momento: ${activeCount}.`,
+    `Status do vínculo: ${link.status === "active" ? "ativo" : link.status}.\nAlertas ativos no momento: ${activeCount}.`,
     options,
     logger
   );
@@ -322,7 +322,7 @@ async function handleUnlinkCommand({ env, options, logger, updateId, chatId, now
     await safeSendTelegram(
       env,
       chatId,
-      "Este chat nao possui vinculo ativo com o EstudeBitcoin.",
+      "Este chat não possui vínculo ativo com o EstudeBitcoin.",
       options,
       logger
     );
@@ -344,7 +344,7 @@ async function handleUnlinkCommand({ env, options, logger, updateId, chatId, now
   await safeSendTelegram(
     env,
     chatId,
-    "Telegram desvinculado com sucesso. Seus alertas ativos foram pausados ate voce reconectar pelo EstudeBitcoin.",
+    "Telegram desvinculado com sucesso. Seus alertas ativos foram pausados até você reconectar pelo EstudeBitcoin.",
     options,
     logger
   );

@@ -1,4 +1,5 @@
 import { parsePriceToScaled } from "./domain.js";
+import { createLogger } from "./logger.js";
 
 const QUOTE_TIMEOUT_MS = 8000;
 
@@ -8,7 +9,9 @@ async function fetchJsonWithTimeout(fetchFn, url, init = {}) {
   try {
     const response = await fetchFn(url, { ...init, signal: controller.signal });
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      const err = new Error(`HTTP ${response.status}`);
+      err.httpStatus = response.status;
+      throw err;
     }
     return await response.json();
   } finally {
@@ -21,13 +24,17 @@ function parseTimestampMs(raw, fallback) {
     return raw < 1e12 ? raw * 1000 : raw;
   }
   if (typeof raw === "string" && raw.trim()) {
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0) {
+      return num < 1e12 ? num * 1000 : num;
+    }
     const parsed = Date.parse(raw);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
   return fallback;
 }
 
-function mapBinanceKlines(rawKlines) {
+function mapSpotKlines(rawKlines) {
   if (!Array.isArray(rawKlines)) return [];
   const candles = [];
   for (const k of rawKlines) {
@@ -84,28 +91,27 @@ function mapServiceCandles(rawCandles) {
   return candles;
 }
 
-async function fetchCryptoQuote(providerSymbol, options) {
+async function fetchSpotExchangeQuote({
+  provider,
+  tickerUrl,
+  klinesUrl,
+  providerSymbol,
+  options,
+}) {
   const fetchFn = options.fetch || fetch;
   const now = typeof options.now === "function" ? options.now() : Date.now();
-  const tickerUrl = `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encodeURIComponent(
-    providerSymbol
-  )}`;
-
   const tickerData = await fetchJsonWithTimeout(fetchFn, tickerUrl);
   const priceScaled = parsePriceToScaled(tickerData?.price);
   if (!priceScaled) {
-    throw new Error(`Cotacao cripto invalida para ${providerSymbol}.`);
+    throw new Error(`Cotacao cripto invalida para ${providerSymbol} (${provider}).`);
   }
 
   let candles = [];
   let quoteAt = now;
 
-  if (options.includeCandles) {
-    const klinesUrl = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(
-      providerSymbol
-    )}&interval=1m&limit=10`;
+  if (options.includeCandles && klinesUrl) {
     const klinesData = await fetchJsonWithTimeout(fetchFn, klinesUrl);
-    candles = mapBinanceKlines(klinesData);
+    candles = mapSpotKlines(klinesData);
     if (candles.length > 0) {
       const last = candles[candles.length - 1];
       quoteAt = Math.min(now, last.closeTime || last.openTime || now);
@@ -115,9 +121,84 @@ async function fetchCryptoQuote(providerSymbol, options) {
   return {
     priceScaled,
     quoteAt,
-    provider: "binance_vision",
+    provider,
     candles,
   };
+}
+
+async function fetchOkxQuote(providerSymbol, options) {
+  const fetchFn = options.fetch || fetch;
+  const now = typeof options.now === "function" ? options.now() : Date.now();
+  const instId = providerSymbol.endsWith("USDT")
+    ? `${providerSymbol.slice(0, -4)}-USDT`
+    : providerSymbol;
+  const url = `https://www.okx.com/api/v5/market/ticker?instId=${encodeURIComponent(
+    instId
+  )}`;
+  const payload = await fetchJsonWithTimeout(fetchFn, url);
+  const item = Array.isArray(payload?.data) ? payload.data[0] : null;
+  const priceScaled = parsePriceToScaled(item?.last);
+  if (!priceScaled) {
+    throw new Error(`Cotacao cripto invalida para ${providerSymbol} (okx).`);
+  }
+  const quoteAt = parseTimestampMs(item?.ts, now);
+  return {
+    priceScaled,
+    quoteAt,
+    provider: "okx",
+    candles: [],
+  };
+}
+
+async function fetchCryptoQuote(providerSymbol, env, options) {
+  const logger = createLogger(env);
+  const encoded = encodeURIComponent(providerSymbol);
+
+  const providers = [
+    {
+      name: "mexc",
+      run: () =>
+        fetchSpotExchangeQuote({
+          provider: "mexc",
+          tickerUrl: `https://api.mexc.com/api/v3/ticker/price?symbol=${encoded}`,
+          klinesUrl: `https://api.mexc.com/api/v3/klines?symbol=${encoded}&interval=1m&limit=5`,
+          providerSymbol,
+          options,
+        }),
+    },
+    {
+      name: "binance_vision",
+      run: () =>
+        fetchSpotExchangeQuote({
+          provider: "binance_vision",
+          tickerUrl: `https://data-api.binance.vision/api/v3/ticker/price?symbol=${encoded}`,
+          klinesUrl: `https://data-api.binance.vision/api/v3/klines?symbol=${encoded}&interval=1m&limit=10`,
+          providerSymbol,
+          options,
+        }),
+    },
+    {
+      name: "okx",
+      run: () => fetchOkxQuote(providerSymbol, options),
+    },
+  ];
+
+  let lastErr = null;
+  for (const p of providers) {
+    try {
+      return await p.run();
+    } catch (err) {
+      lastErr = err;
+      logger.warn("crypto_quote_provider_failed", {
+        provider: p.name,
+        providerSymbol,
+        status: err?.httpStatus ?? null,
+        reason: String(err?.message || "unknown_error").slice(0, 140),
+      });
+    }
+  }
+
+  throw lastErr || new Error(`Cotacao cripto indisponivel para ${providerSymbol}.`);
 }
 
 async function fetchTraditionalQuote(providerSymbol, env, options) {
@@ -187,7 +268,7 @@ export async function fetchAssetQuote(market, providerSymbol, env, options = {})
   }
 
   if (market === "crypto") {
-    return fetchCryptoQuote(providerSymbol, options);
+    return fetchCryptoQuote(providerSymbol, env, options);
   }
 
   if (market === "b3" || market === "stock") {

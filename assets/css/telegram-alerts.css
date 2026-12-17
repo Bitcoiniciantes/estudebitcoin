@@ -245,6 +245,10 @@
   gap: 8px;
   align-items: end;
   margin-bottom: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03) !important;
 }
 .eb-tga-field label {
   display: block;

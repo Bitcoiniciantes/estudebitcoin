@@ -94,12 +94,12 @@
   function apiFetch(path, opts) {
     var base = getApiBase();
     if (!base) {
-      return Promise.reject(new Error('API de alertas ainda nao configurada.'));
+      return Promise.reject(new Error('API de alertas ainda não configurada.'));
     }
     opts = opts || {};
     return getAuthToken().then(function (token) {
       if (!token) {
-        var authErr = new Error('Sessao nao autenticada.');
+        var authErr = new Error('Sessão não autenticada.');
         authErr.status = 401;
         throw authErr;
       }
@@ -117,7 +117,7 @@
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
-          var err = new Error(data.error || 'Erro na requisicao.');
+          var err = new Error(data.error || 'Erro na requisição.');
           err.status = res.status;
           err.code = data.code || '';
           throw err;
@@ -131,18 +131,18 @@
     var status = err && err.status;
     var code = (err && err.code) || '';
     if (status === 409 || code === 'ALERT_DUPLICATE') {
-      return 'Ja existe um alerta identico para este ativo e preco-alvo.';
+      return 'Já existe um alerta idêntico para este ativo e preço-alvo.';
     }
     if (status === 412 || code === 'TELEGRAM_NOT_LINKED') {
       return 'Conecte seu Telegram antes de criar ou reativar alertas.';
     }
     if (status === 422 || code === 'TARGET_EQUALS_CURRENT') {
-      return 'O preco-alvo deve ser diferente do preco atual do ativo.';
+      return 'O preço-alvo deve ser diferente do preço atual do ativo.';
     }
     if (status === 429 || code === 'MAX_ACTIVE_ALERTS_REACHED') {
       return 'Limite de 30 alertas ativos atingido. Exclua ou aguarde algum disparar.';
     }
-    return (err && err.message) || 'Nao foi possivel concluir a operacao.';
+    return (err && err.message) || 'Não foi possível concluir a operação.';
   }
 
   function updateBellIndicator() {
@@ -269,7 +269,7 @@
         '<div class="eb-tga-head">' +
           '<div>' +
             '<h2 class="eb-tga-title" id="eb-tga-title">Alertas Telegram 24/7</h2>' +
-            '<p class="eb-tga-sub">Preco-alvo pessoal na nuvem, mesmo com o site fechado.</p>' +
+            '<p class="eb-tga-sub">Preço-alvo pessoal na nuvem, mesmo com o site fechado.</p>' +
           '</div>' +
           '<button type="button" class="eb-tga-close" id="eb-tga-close" aria-label="Fechar">&times;</button>' +
         '</div>' +
@@ -322,7 +322,7 @@
     if (!base) {
       body.innerHTML =
         '<div class="eb-tga-box">' +
-          '<p>O servidor de alertas Telegram 24/7 ainda nao foi configurado neste ambiente (<code>BI_CONFIG.alertsApiUrl</code>).</p>' +
+          '<p>O servidor de alertas Telegram 24/7 ainda não foi configurado neste ambiente (<code>BI_CONFIG.alertsApiUrl</code>).</p>' +
         '</div>';
       return;
     }
@@ -332,7 +332,7 @@
       body.innerHTML =
         '<div class="eb-tga-box">' +
           '<p>Para criar alertas pessoais 24/7 via Telegram e sincronizar entre seus aparelhos, entre com sua conta <strong>Google</strong> ou <strong>e-mail verificado</strong>.</p>' +
-          '<p style="font-size:12px;color:#9ca3af;">Sessoes anonimas da carteira continuam funcionando normalmente, mas alertas pessoais exigem conta verificada.</p>' +
+          '<p style="font-size:12px;color:#9ca3af;">Sessões anônimas da carteira continuam funcionando normalmente, mas alertas pessoais exigem conta verificada.</p>' +
           '<button type="button" class="eb-tga-btn eb-tga-btn-primary" id="eb-tga-go-login">Entrar ou criar conta</button>' +
         '</div>';
       var goLogin = $('eb-tga-go-login');
@@ -357,9 +357,9 @@
     if (!link || !link.linked) {
       var blockedText = link && link.status === 'blocked'
         ? 'O bot foi bloqueado ou interrompido no Telegram. Desbloqueie o bot e clique abaixo para reconectar.'
-        : 'Conecte seu Telegram em 1 clique para receber alertas de preco mesmo com o navegador fechado.';
+        : 'Conecte seu Telegram em 1 clique para receber alertas de preço mesmo com o navegador fechado.';
       var deepHtml = state.deepLink
-        ? '<p style="margin-top:10px;font-size:13px;">Se o Telegram nao abriu automaticamente, <a href="' + escapeHtml(state.deepLink) + '" target="_blank" rel="noopener" style="color:#f7931a;">clique aqui para abrir o bot</a> e toque em <strong>Iniciar</strong>.</p>'
+        ? '<p style="margin-top:10px;font-size:13px;">Se o Telegram não abriu automaticamente, <a href="' + escapeHtml(state.deepLink) + '" target="_blank" rel="noopener" style="color:#f7931a;">clique aqui para abrir o bot</a> e toque em <strong>Iniciar</strong>.</p>'
         : '';
       body.innerHTML =
         msgHtml +
@@ -394,7 +394,7 @@
     var tickerPlaceholder = state.market === 'crypto' ? 'Ex: BTC, ETH, SOL' : (state.market === 'b3' ? 'Ex: PETR4, QBTC11' : 'Ex: NVDA, AAPL, MSTR');
     var pricePlaceholder = state.market === 'b3' ? 'Ex: 42,50' : 'Ex: 95000';
     var b3Note = state.market === 'b3'
-      ? '<p class="eb-tga-note">B3: as cotacoes gratuitas possuem atraso aproximado de 15 minutos em relacao ao pregao.</p>'
+      ? '<p class="eb-tga-note">B3: as cotações gratuitas possuem atraso aproximado de 15 minutos em relação ao pregão.</p>'
       : '';
 
     body.innerHTML =
@@ -415,7 +415,7 @@
           '<input type="text" id="eb-tga-ticker" placeholder="' + tickerPlaceholder + '" required autocomplete="off" />' +
         '</div>' +
         '<div class="eb-tga-field">' +
-          '<label for="eb-tga-price">Preco-alvo</label>' +
+          '<label for="eb-tga-price">Preço-alvo</label>' +
           '<input type="text" id="eb-tga-price" placeholder="' + pricePlaceholder + '" required inputmode="decimal" autocomplete="off" />' +
         '</div>' +
         '<button type="submit" class="eb-tga-btn eb-tga-btn-primary" id="eb-tga-submit">Criar alerta</button>' +
@@ -466,7 +466,7 @@
     var trigHtml = '';
     if (state.triggered.length) {
       trigHtml =
-        '<div class="eb-tga-section-title">Ultimos disparados</div>' +
+        '<div class="eb-tga-section-title">Últimos disparados</div>' +
         '<div class="eb-tga-list">' + state.triggered.map(function (t) {
           var when = t.triggeredAt ? new Date(t.triggeredAt).toLocaleString('pt-BR') : '';
           return (
@@ -487,7 +487,7 @@
     var unlinkBtn = $('eb-tga-unlink');
     if (unlinkBtn) {
       unlinkBtn.addEventListener('click', function () {
-        if (!global.confirm('Desvincular Telegram? Seus alertas ativos serao pausados.')) return;
+        if (!global.confirm('Desvincular Telegram? Seus alertas ativos serão pausados.')) return;
         unlinkBtn.disabled = true;
         apiFetch('/api/telegram/link', { method: 'DELETE' }).then(function () {
           state.message = { type: 'ok', text: 'Telegram desvinculado e alertas pausados.' };
@@ -610,7 +610,7 @@
         apiFetch('/api/alerts/' + encodeURIComponent(id), {
           method: 'DELETE'
         }).then(function () {
-          state.message = { type: 'ok', text: 'Alerta excluido.' };
+          state.message = { type: 'ok', text: 'Alerta excluído.' };
           return syncData();
         }).catch(function (err) {
           state.message = { type: 'error', text: friendlyApiError(err) };
