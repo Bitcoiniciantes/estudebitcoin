@@ -120,6 +120,10 @@
 #eb-tga-form-slot {
   flex-shrink: 0;
 }
+#eb-tga-status-slot[hidden],
+#eb-tga-status-slot:empty {
+  display: none !important;
+}
 #eb-tga-lists-slot {
   flex: 1;
   min-height: 0;
@@ -201,6 +205,37 @@
 }
 .eb-tga-info-pop[hidden] {
   display: none !important;
+}
+.eb-tga-info-foot {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.eb-tga-info-foot[hidden] {
+  display: none !important;
+}
+.eb-tga-info-unlink {
+  padding: 2px 4px;
+  border: none;
+  background: transparent;
+  color: #9ca3af;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+.eb-tga-info-unlink:hover:not(:disabled) {
+  color: #fca5a5;
+}
+.eb-tga-info-unlink:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .eb-tga-close {
   position: absolute;
@@ -286,50 +321,6 @@
   border-radius: 7px;
 }
 
-.eb-tga-status-row {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-bottom: 14px;
-  width: 100%;
-  box-sizing: border-box;
-}
-.eb-tga-status-pill {
-  box-sizing: border-box;
-  flex: 1 1 0;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  padding: 9px 14px;
-  border-radius: 9999px;
-  background: #0e1824;
-  border: 1px solid rgba(16, 185, 129, 0.45);
-  color: #ffffff;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-.eb-tga-status-check {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #10b981;
-  color: #ffffff;
-  flex-shrink: 0;
-}
-.eb-tga-status-check svg {
-  width: 11px;
-  height: 11px;
-  display: block;
-}
 .eb-tga-pill-btn {
   box-sizing: border-box;
   display: inline-flex;
@@ -347,10 +338,6 @@
   white-space: nowrap;
   cursor: pointer;
   transition: filter 0.15s ease, opacity 0.15s ease;
-}
-.eb-tga-status-row .eb-tga-pill-btn {
-  flex: 1 1 0;
-  min-width: 0;
 }
 .eb-tga-pill-btn--orange {
   background: linear-gradient(180deg, #ff8c00 0%, #ea580c 100%);
@@ -642,11 +629,13 @@
     font-size: 10px;
     padding: 7px 10px;
   }
-  .eb-tga-status-row {
-    gap: 10px;
-    margin-bottom: 9px;
+  .eb-tga-info-foot {
+    margin-top: 6px;
+    padding-top: 6px;
   }
-  .eb-tga-status-pill,
+  .eb-tga-info-unlink {
+    font-size: 10px;
+  }
   .eb-tga-pill-btn {
     font-size: 10.5px;
     padding: 6px 9px;
@@ -658,14 +647,6 @@
   .eb-tga-pill-ico {
     width: 12px;
     height: 12px;
-  }
-  .eb-tga-status-check {
-    width: 14px;
-    height: 14px;
-  }
-  .eb-tga-status-check svg {
-    width: 9px;
-    height: 9px;
   }
   .eb-tga-tabs {
     gap: 5px;
@@ -781,17 +762,5 @@
   .eb-tga-empty {
     font-size: 10.5px;
     padding: 5px 0;
-  }
-}
-
-@media (max-width: 359px) {
-  .eb-tga-status-row {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .eb-tga-status-pill,
-  .eb-tga-status-row .eb-tga-pill-btn {
-    flex: 1 1 100%;
-    width: 100%;
   }
 }

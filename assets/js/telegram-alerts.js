@@ -352,24 +352,18 @@
       '<path d="M21.8 4.3a1.1 1.1 0 0 0-1.15-.17L3.1 11.35a1 1 0 0 0 .07 1.88l4.53 1.48 10.52-6.64-8.28 7.57v3.78a.85.85 0 0 0 1.47.58l2.35-2.42 4.46 3.3a1.05 1.05 0 0 0 1.65-.64l2.35-14.88a1.1 1.1 0 0 0-.42-1.06z"/>' +
     '</svg>';
 
-  var STATUS_CHECK_SVG =
-    '<span class="eb-tga-status-check" aria-hidden="true">' +
-      '<svg viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">' +
-        '<polyline points="3.5 8.3 6.6 11.4 12.5 5.2"/>' +
-      '</svg>' +
-    '</span>';
-
-  var UNLINK_BAN_SVG =
-    '<svg class="eb-tga-pill-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<circle cx="12" cy="12" r="9"/>' +
-      '<line x1="5.64" y1="5.64" x2="18.36" y2="18.36"/>' +
-    '</svg>';
-
   function closeInfoPopover() {
     var infoPop = $('eb-tga-info-pop');
     var infoBtn = $('eb-tga-info-btn');
     if (infoPop) infoPop.hidden = true;
     if (infoBtn) infoBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function updateInfoPopoverFooter() {
+    var infoFoot = $('eb-tga-info-foot');
+    if (!infoFoot) return;
+    var isConnected = state.viewMode === 'connected' && !!(state.link && state.link.linked);
+    infoFoot.hidden = !isConnected;
   }
 
   function ensureModalDom() {
@@ -394,7 +388,12 @@
             '</button>' +
           '</div>' +
           '<div class="eb-tga-info-pop" id="eb-tga-info-pop" role="note" hidden>' +
-            'Cripto 24/7 (inclusive fins de semana e feriados) · EUA e B3 no horário do pregão (B3 com delay de ~15 min nas cotações gratuitas), mesmo com o site fechado.' +
+            '<div class="eb-tga-info-text">' +
+              'Cripto 24/7 (inclusive fins de semana e feriados) · EUA e B3 no horário do pregão (B3 com delay de ~15 min nas cotações gratuitas), mesmo com o site fechado.' +
+            '</div>' +
+            '<div class="eb-tga-info-foot" id="eb-tga-info-foot" hidden>' +
+              '<button type="button" class="eb-tga-info-unlink" id="eb-tga-unlink">Desvincular Telegram</button>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div id="eb-tga-body"></div>' +
@@ -422,6 +421,26 @@
         if (!infoPop) return;
         infoPop.hidden = !infoPop.hidden;
         infoBtn.setAttribute('aria-expanded', String(!infoPop.hidden));
+      });
+    }
+    var unlinkBtn = $('eb-tga-unlink');
+    if (unlinkBtn) {
+      unlinkBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (!global.confirm('Desvincular Telegram? Seus alertas ativos serão pausados.')) return;
+        closeInfoPopover();
+        unlinkBtn.disabled = true;
+        apiFetch('/api/telegram/link', { method: 'DELETE' }).then(function () {
+          unlinkBtn.disabled = false;
+          state.link = { linked: false };
+          state.message = { type: 'ok', text: 'Telegram desvinculado e alertas pausados.' };
+          renderModalBody(true);
+          return syncData();
+        }).catch(function (err) {
+          unlinkBtn.disabled = false;
+          state.message = { type: 'error', text: friendlyApiError(err) };
+          renderMessageSlot();
+        });
       });
     }
   }
@@ -475,77 +494,51 @@
   }
 
   function renderStatusSlot() {
+    updateInfoPopoverFooter();
     var statusSlot = $('eb-tga-status-slot');
     if (!statusSlot) return;
     var link = state.link;
-    if (state.viewMode === 'connected' && link && link.linked) {
-      var statusTitleAttr = link.username ? ' title="Conectado como @' + escapeHtml(link.username) + '"' : '';
-      statusSlot.innerHTML =
-        '<div class="eb-tga-status-row">' +
-          '<div class="eb-tga-status-pill"' + statusTitleAttr + '>' +
-            TELEGRAM_PLANE_SVG +
-            '<span class="eb-tga-pill-label">Telegram conectado</span>' +
-            STATUS_CHECK_SVG +
-          '</div>' +
-          '<button type="button" class="eb-tga-pill-btn eb-tga-pill-btn--orange" id="eb-tga-unlink">' +
-            UNLINK_BAN_SVG +
-            '<span class="eb-tga-pill-label">Desvincular Telegram</span>' +
-          '</button>' +
-        '</div>';
-      var unlinkBtn = $('eb-tga-unlink');
-      if (unlinkBtn) {
-        unlinkBtn.addEventListener('click', function () {
-          if (!global.confirm('Desvincular Telegram? Seus alertas ativos serão pausados.')) return;
-          unlinkBtn.disabled = true;
-          apiFetch('/api/telegram/link', { method: 'DELETE' }).then(function () {
-            state.message = { type: 'ok', text: 'Telegram desvinculado e alertas pausados.' };
-            return syncData();
-          }).catch(function (err) {
-            unlinkBtn.disabled = false;
-            state.message = { type: 'error', text: friendlyApiError(err) };
-            renderMessageSlot();
-          });
-        });
-      }
+    if (state.viewMode !== 'disconnected') {
+      statusSlot.innerHTML = '';
+      statusSlot.hidden = true;
       return;
     }
 
-    if (state.viewMode === 'disconnected') {
-      var blockedText = link && link.status === 'blocked'
-        ? 'O bot foi bloqueado ou interrompido no Telegram. Desbloqueie o bot e clique abaixo para reconectar.'
-        : 'Conecte seu Telegram em 1 clique para receber alertas de preço mesmo com o navegador fechado.';
-      var deepHtml = state.deepLink
-        ? '<p style="margin-top:10px;font-size:13px;">Se o Telegram não abriu automaticamente, <a href="' + escapeHtml(state.deepLink) + '" target="_blank" rel="noopener" style="color:#f7931a;">clique aqui para abrir o bot</a> e toque em <strong>Iniciar</strong>.</p>'
-        : '';
-      statusSlot.innerHTML =
-        '<div class="eb-tga-box">' +
-          '<p>' + escapeHtml(blockedText) + '</p>' +
-          '<button type="button" class="eb-tga-pill-btn eb-tga-pill-btn--orange eb-tga-connect-pill" id="eb-tga-connect">' +
-            TELEGRAM_PLANE_SVG +
-            '<span class="eb-tga-pill-label">Conectar Telegram</span>' +
-          '</button>' +
-          deepHtml +
-        '</div>';
-      var connBtn = $('eb-tga-connect');
-      if (connBtn) {
-        connBtn.addEventListener('click', function () {
-          connBtn.disabled = true;
-          state.message = null;
+    statusSlot.hidden = false;
+    var blockedText = link && link.status === 'blocked'
+      ? 'O bot foi bloqueado ou interrompido no Telegram. Desbloqueie o bot e clique abaixo para reconectar.'
+      : 'Conecte seu Telegram em 1 clique para receber alertas de preço mesmo com o navegador fechado.';
+    var deepHtml = state.deepLink
+      ? '<p style="margin-top:10px;font-size:13px;">Se o Telegram não abriu automaticamente, <a href="' + escapeHtml(state.deepLink) + '" target="_blank" rel="noopener" style="color:#f7931a;">clique aqui para abrir o bot</a> e toque em <strong>Iniciar</strong>.</p>'
+      : '';
+    statusSlot.innerHTML =
+      '<div class="eb-tga-box">' +
+        '<p>' + escapeHtml(blockedText) + '</p>' +
+        '<button type="button" class="eb-tga-pill-btn eb-tga-pill-btn--orange eb-tga-connect-pill" id="eb-tga-connect">' +
+          TELEGRAM_PLANE_SVG +
+          '<span class="eb-tga-pill-label">Conectar Telegram</span>' +
+        '</button>' +
+        deepHtml +
+      '</div>';
+    var connBtn = $('eb-tga-connect');
+    if (connBtn) {
+      connBtn.addEventListener('click', function () {
+        connBtn.disabled = true;
+        state.message = null;
+        renderMessageSlot();
+        apiFetch('/api/telegram/link-start', { method: 'POST' }).then(function (data) {
+          state.deepLink = data.deepLink;
+          if (data.deepLink) {
+            global.open(data.deepLink, '_blank', 'noopener');
+          }
+          startLinkPoll();
+          renderStatusSlot();
+        }).catch(function (err) {
+          connBtn.disabled = false;
+          state.message = { type: 'error', text: friendlyApiError(err) };
           renderMessageSlot();
-          apiFetch('/api/telegram/link-start', { method: 'POST' }).then(function (data) {
-            state.deepLink = data.deepLink;
-            if (data.deepLink) {
-              global.open(data.deepLink, '_blank', 'noopener');
-            }
-            startLinkPoll();
-            renderStatusSlot();
-          }).catch(function (err) {
-            connBtn.disabled = false;
-            state.message = { type: 'error', text: friendlyApiError(err) };
-            renderMessageSlot();
-          });
         });
-      }
+      });
     }
   }
 
@@ -621,6 +614,7 @@
       return;
     }
     state.viewMode = mode;
+    updateInfoPopoverFooter();
 
     if (mode === 'unconfigured') {
       body.innerHTML =
