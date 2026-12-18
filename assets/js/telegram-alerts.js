@@ -347,6 +347,31 @@
     }
   }
 
+  var TELEGRAM_PLANE_SVG =
+    '<svg class="eb-tga-pill-ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+      '<path d="M21.8 4.3a1.1 1.1 0 0 0-1.15-.17L3.1 11.35a1 1 0 0 0 .07 1.88l4.53 1.48 10.52-6.64-8.28 7.57v3.78a.85.85 0 0 0 1.47.58l2.35-2.42 4.46 3.3a1.05 1.05 0 0 0 1.65-.64l2.35-14.88a1.1 1.1 0 0 0-.42-1.06z"/>' +
+    '</svg>';
+
+  var STATUS_CHECK_SVG =
+    '<span class="eb-tga-status-check" aria-hidden="true">' +
+      '<svg viewBox="0 0 16 16" fill="none" stroke="#ffffff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="3.5 8.3 6.6 11.4 12.5 5.2"/>' +
+      '</svg>' +
+    '</span>';
+
+  var UNLINK_BAN_SVG =
+    '<svg class="eb-tga-pill-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<circle cx="12" cy="12" r="9"/>' +
+      '<line x1="5.64" y1="5.64" x2="18.36" y2="18.36"/>' +
+    '</svg>';
+
+  function closeInfoPopover() {
+    var infoPop = $('eb-tga-info-pop');
+    var infoBtn = $('eb-tga-info-btn');
+    if (infoPop) infoPop.hidden = true;
+    if (infoBtn) infoBtn.setAttribute('aria-expanded', 'false');
+  }
+
   function ensureModalDom() {
     if ($('eb-tga-overlay')) return;
     var overlay = global.document.createElement('div');
@@ -355,22 +380,50 @@
     overlay.hidden = true;
     overlay.innerHTML =
       '<div class="eb-tga-modal" role="dialog" aria-modal="true" aria-labelledby="eb-tga-title">' +
+        '<button type="button" class="eb-tga-close" id="eb-tga-close" aria-label="Fechar">&times;</button>' +
         '<div class="eb-tga-head">' +
-          '<div>' +
-            '<h2 class="eb-tga-title" id="eb-tga-title">Alertas Telegram 24/7</h2>' +
-            '<p class="eb-tga-sub">Cripto 24/7 · B3 e EUA no horário do pregão, mesmo com o site fechado.</p>' +
+          '<h2 class="eb-tga-title" id="eb-tga-title">Alertas <span class="eb-tga-accent">Telegram</span> 24/7</h2>' +
+          '<div class="eb-tga-sub-row">' +
+            '<p class="eb-tga-sub">Receba alertas em tempo real.</p>' +
+            '<button type="button" class="eb-tga-info-btn" id="eb-tga-info-btn" aria-label="Horários de monitoramento" aria-expanded="false" aria-controls="eb-tga-info-pop" title="Horários de monitoramento">' +
+              '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                '<circle cx="10" cy="10" r="8"/>' +
+                '<line x1="10" y1="9" x2="10" y2="14"/>' +
+                '<circle cx="10" cy="6.2" r="0.7" fill="currentColor" stroke="none"/>' +
+              '</svg>' +
+            '</button>' +
           '</div>' +
-          '<button type="button" class="eb-tga-close" id="eb-tga-close" aria-label="Fechar">&times;</button>' +
+          '<div class="eb-tga-info-pop" id="eb-tga-info-pop" role="note" hidden>' +
+            'Cripto 24/7 (inclusive fins de semana e feriados) · EUA e B3 no horário do pregão (B3 com delay de ~15 min nas cotações gratuitas), mesmo com o site fechado.' +
+          '</div>' +
         '</div>' +
         '<div id="eb-tga-body"></div>' +
       '</div>';
     global.document.body.appendChild(overlay);
 
     overlay.addEventListener('click', function (ev) {
-      if (ev.target === overlay) closeModal();
+      if (ev.target === overlay) {
+        closeModal();
+        return;
+      }
+      var infoPop = $('eb-tga-info-pop');
+      var infoBtn = $('eb-tga-info-btn');
+      if (infoPop && !infoPop.hidden && !infoPop.contains(ev.target) && (!infoBtn || !infoBtn.contains(ev.target))) {
+        closeInfoPopover();
+      }
     });
     var closeBtn = $('eb-tga-close');
     if (closeBtn) closeBtn.addEventListener('click', closeModal);
+    var infoBtn = $('eb-tga-info-btn');
+    if (infoBtn) {
+      infoBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var infoPop = $('eb-tga-info-pop');
+        if (!infoPop) return;
+        infoPop.hidden = !infoPop.hidden;
+        infoBtn.setAttribute('aria-expanded', String(!infoPop.hidden));
+      });
+    }
   }
 
   function openModal() {
@@ -394,6 +447,7 @@
     state.triggeredExpanded = false;
     state.showAllTriggered = false;
     state.viewMode = null;
+    closeInfoPopover();
     stopModalPoll();
     stopLinkPoll();
     var overlay = $('eb-tga-overlay');
@@ -425,10 +479,18 @@
     if (!statusSlot) return;
     var link = state.link;
     if (state.viewMode === 'connected' && link && link.linked) {
+      var statusTitleAttr = link.username ? ' title="Conectado como @' + escapeHtml(link.username) + '"' : '';
       statusSlot.innerHTML =
-        '<div class="eb-tga-status-bar">' +
-          '<span>Telegram conectado' + (link.username ? ' (<strong>@' + escapeHtml(link.username) + '</strong>)' : '') + '</span>' +
-          '<button type="button" class="eb-tga-btn eb-tga-btn-danger eb-tga-btn-sm" id="eb-tga-unlink">Desvincular Telegram</button>' +
+        '<div class="eb-tga-status-row">' +
+          '<div class="eb-tga-status-pill"' + statusTitleAttr + '>' +
+            TELEGRAM_PLANE_SVG +
+            '<span class="eb-tga-pill-label">Telegram conectado</span>' +
+            STATUS_CHECK_SVG +
+          '</div>' +
+          '<button type="button" class="eb-tga-pill-btn eb-tga-pill-btn--orange" id="eb-tga-unlink">' +
+            UNLINK_BAN_SVG +
+            '<span class="eb-tga-pill-label">Desvincular Telegram</span>' +
+          '</button>' +
         '</div>';
       var unlinkBtn = $('eb-tga-unlink');
       if (unlinkBtn) {
@@ -458,7 +520,10 @@
       statusSlot.innerHTML =
         '<div class="eb-tga-box">' +
           '<p>' + escapeHtml(blockedText) + '</p>' +
-          '<button type="button" class="eb-tga-btn eb-tga-btn-primary" id="eb-tga-connect">Conectar Telegram</button>' +
+          '<button type="button" class="eb-tga-pill-btn eb-tga-pill-btn--orange eb-tga-connect-pill" id="eb-tga-connect">' +
+            TELEGRAM_PLANE_SVG +
+            '<span class="eb-tga-pill-label">Conectar Telegram</span>' +
+          '</button>' +
           deepHtml +
         '</div>';
       var connBtn = $('eb-tga-connect');
