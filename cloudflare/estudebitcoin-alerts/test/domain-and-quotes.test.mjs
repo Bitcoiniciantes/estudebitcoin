@@ -170,3 +170,59 @@ test("fetchAssetQuote cripto faz fallback MEXC (451) -> Binance Vision -> OKX", 
   assert.equal(okxQuote.priceScaled, 4712345000000);
   assert.equal(okxQuote.quoteAt, 1700000005000);
 });
+
+test("Circuit breaker por provedor no mesmo ciclo pula provedor degradado (5xx/429/timeout) e nao abre em 404", async () => {
+  const circuit = new Map();
+  let mexcCalls = 0;
+  let binanceCalls = 0;
+
+  const mockFetch = async (url) => {
+    const u = String(url);
+    if (u.includes("api.mexc.com")) {
+      mexcCalls += 1;
+      if (u.includes("INVALIDUSDT")) return new Response("not found", { status: 404 });
+      return new Response("service unavailable", { status: 503 });
+    }
+    if (u.includes("data-api.binance.vision/api/v3/ticker/price")) {
+      binanceCalls += 1;
+      return new Response(JSON.stringify({ symbol: "BTCUSDT", price: "50000.00" }), { status: 200 });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  // 1) Erro 404 em simbolo isolado NAO abre circuito da MEXC
+  await fetchAssetQuote("crypto", "INVALIDUSDT", {}, {
+    fetch: mockFetch,
+    includeCandles: false,
+    providerCircuit: circuit,
+    now: () => 1700000000000,
+  });
+  assert.equal(mexcCalls, 1);
+  assert.equal(circuit.has("mexc"), false);
+
+  // 2) Erro 503 na MEXC no ativo BTCUSDT abre o circuito da MEXC
+  await fetchAssetQuote("crypto", "BTCUSDT", {}, {
+    fetch: mockFetch,
+    includeCandles: false,
+    providerCircuit: circuit,
+    now: () => 1700000000000,
+  });
+  assert.equal(mexcCalls, 2);
+  assert.equal(circuit.get("mexc"), "http_503");
+
+  // 3) Proximos ativos no mesmo ciclo (ETHUSDT, SOLUSDT) pulam MEXC (0 novas chamadas)
+  await fetchAssetQuote("crypto", "ETHUSDT", {}, {
+    fetch: mockFetch,
+    includeCandles: false,
+    providerCircuit: circuit,
+    now: () => 1700000000000,
+  });
+  await fetchAssetQuote("crypto", "SOLUSDT", {}, {
+    fetch: mockFetch,
+    includeCandles: false,
+    providerCircuit: circuit,
+    now: () => 1700000000000,
+  });
+  assert.equal(mexcCalls, 2);
+  assert.equal(binanceCalls, 4);
+});

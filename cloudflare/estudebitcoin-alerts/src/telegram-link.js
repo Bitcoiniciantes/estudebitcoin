@@ -182,7 +182,7 @@ export async function handleDeleteTelegramLink(request, env, options = {}) {
       auth.user.uid
     ),
     env.DB.prepare(
-      "UPDATE price_alerts SET status = 'paused_no_telegram', updated_at = ? WHERE user_id = ? AND status = 'active'"
+      "UPDATE price_alerts SET status = 'paused_no_telegram', lease_expires_at = NULL, updated_at = ? WHERE user_id = ? AND status IN ('active', 'sending')"
     ).bind(now, auth.user.uid),
   ]);
 
@@ -360,7 +360,7 @@ async function handleUnlinkCommand({ env, options, logger, updateId, chatId, now
       link.user_id
     ),
     env.DB.prepare(
-      "UPDATE price_alerts SET status = 'paused_no_telegram', updated_at = ? WHERE user_id = ? AND status = 'active'"
+      "UPDATE price_alerts SET status = 'paused_no_telegram', lease_expires_at = NULL, updated_at = ? WHERE user_id = ? AND status IN ('active', 'sending')"
     ).bind(now, link.user_id),
   ]);
 

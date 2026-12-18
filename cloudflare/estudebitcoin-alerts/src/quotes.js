@@ -7,7 +7,15 @@ async function fetchJsonWithTimeout(fetchFn, url, init = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), QUOTE_TIMEOUT_MS);
   try {
-    const response = await fetchFn(url, { ...init, signal: controller.signal });
+    let response;
+    try {
+      response = await fetchFn(url, { ...init, signal: controller.signal });
+    } catch (fetchErr) {
+      if (fetchErr && typeof fetchErr === "object") {
+        fetchErr.isNetworkOrTimeout = true;
+      }
+      throw fetchErr;
+    }
     if (!response.ok) {
       const err = new Error(`HTTP ${response.status}`);
       err.httpStatus = response.status;
@@ -17,6 +25,16 @@ async function fetchJsonWithTimeout(fetchFn, url, init = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function classifyCircuitFailure(err) {
+  if (err?.isNetworkOrTimeout || err?.name === "AbortError") {
+    return "timeout_or_network";
+  }
+  const status = Number(err?.httpStatus || 0);
+  if (status === 429) return "http_429";
+  if (status >= 500 && status <= 599) return `http_${status}`;
+  return null;
 }
 
 function parseTimestampMs(raw, fallback) {
@@ -155,6 +173,7 @@ async function fetchOkxQuote(providerSymbol, options) {
 async function fetchCryptoQuote(providerSymbol, env, options) {
   const logger = createLogger(env);
   const encoded = encodeURIComponent(providerSymbol);
+  const circuit = options?.providerCircuit instanceof Map ? options.providerCircuit : null;
 
   const providers = [
     {
@@ -187,14 +206,22 @@ async function fetchCryptoQuote(providerSymbol, env, options) {
 
   let lastErr = null;
   for (const p of providers) {
+    if (circuit && circuit.has(p.name)) {
+      continue;
+    }
     try {
       return await p.run();
     } catch (err) {
       lastErr = err;
+      const tripReason = classifyCircuitFailure(err);
+      if (circuit && tripReason) {
+        circuit.set(p.name, tripReason);
+      }
       logger.warn("crypto_quote_provider_failed", {
         provider: p.name,
         providerSymbol,
         status: err?.httpStatus ?? null,
+        circuitTripped: Boolean(circuit && tripReason),
         reason: String(err?.message || "unknown_error").slice(0, 140),
       });
     }
@@ -204,6 +231,12 @@ async function fetchCryptoQuote(providerSymbol, env, options) {
 }
 
 async function fetchTraditionalQuote(providerSymbol, env, options) {
+  const circuit = options?.providerCircuit instanceof Map ? options.providerCircuit : null;
+  if (circuit && circuit.has("bitcoiniciantes-ia")) {
+    throw new Error(
+      `Provedor bitcoiniciantes-ia suspenso no ciclo (${circuit.get("bitcoiniciantes-ia")}).`
+    );
+  }
   const service = env?.QUOTES_SERVICE;
   if (!service || typeof service.fetch !== "function") {
     throw new Error("Service Binding QUOTES_SERVICE indisponivel.");
@@ -215,10 +248,17 @@ async function fetchTraditionalQuote(providerSymbol, env, options) {
       providerSymbol
     )}`
   );
-  const quoteData = await fetchJsonWithTimeout(
-    (u, init) => service.fetch(u instanceof Request ? u : new Request(u, init)),
-    quoteReq
-  );
+  let quoteData;
+  try {
+    quoteData = await fetchJsonWithTimeout(
+      (u, init) => service.fetch(u instanceof Request ? u : new Request(u, init)),
+      quoteReq
+    );
+  } catch (err) {
+    const tripReason = classifyCircuitFailure(err);
+    if (circuit && tripReason) circuit.set("bitcoiniciantes-ia", tripReason);
+    throw err;
+  }
 
   const quotes = Array.isArray(quoteData?.quotes) ? quoteData.quotes : [];
   const match = quotes.find(
@@ -241,10 +281,17 @@ async function fetchTraditionalQuote(providerSymbol, env, options) {
         providerSymbol
       )}&period=15M`
     );
-    const candlesData = await fetchJsonWithTimeout(
-      (u, init) => service.fetch(u instanceof Request ? u : new Request(u, init)),
-      candlesReq
-    );
+    let candlesData;
+    try {
+      candlesData = await fetchJsonWithTimeout(
+        (u, init) => service.fetch(u instanceof Request ? u : new Request(u, init)),
+        candlesReq
+      );
+    } catch (err) {
+      const tripReason = classifyCircuitFailure(err);
+      if (circuit && tripReason) circuit.set("bitcoiniciantes-ia", tripReason);
+      throw err;
+    }
     candles = mapServiceCandles(candlesData?.candles);
   }
 

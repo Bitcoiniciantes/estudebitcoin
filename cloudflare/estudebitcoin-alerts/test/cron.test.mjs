@@ -747,3 +747,225 @@ test("Cron envia mensagem HTML compacta de 2 linhas e limpa telegram_link_tokens
     h.db.sqlite.prepare("SELECT * FROM telegram_link_tokens WHERE token_hash = 'valid-h'").get()
   );
 });
+
+test("P2-1: recupera cruzamento por pavio ocorrido durante 20 min de indisponibilidade sem duplicar disparo", async () => {
+  const T0 = 1_797_526_800_000;
+  const h = createCronHarness(T0);
+  h.linkUser("user-a", "chat-a");
+  h.insertAlert({
+    id: "gap-recovery-1",
+    market: "crypto",
+    ticker: "BTC",
+    providerSymbol: "BTCUSDT",
+    target: 5000000000000, // 50.000,00
+    direction: "ABOVE",
+    armedPrice: 4800000000000,
+    armedAt: T0,
+  });
+
+  // 20 minutos de indisponibilidade (T+5m, T+10m com erro de provedor; T+15m, T+20m com stale_quote)
+  for (const offsetMin of [5, 10]) {
+    h.setNow(T0 + offsetMin * 60_000);
+    h.setQuote("BTCUSDT", () => {
+      throw new Error("HTTP 503");
+    });
+    const r = await runCronCycle(h.env, h.options);
+    assert.equal(r.alertsSent, 0);
+    const st = h.db.sqlite
+      .prepare("SELECT last_checked_at, last_error FROM asset_monitor_state WHERE provider_symbol = 'BTCUSDT'")
+      .get();
+    assert.equal(st.last_checked_at, T0 + offsetMin * 60_000); // fila continua girando
+  }
+
+  for (const offsetMin of [15, 20]) {
+    h.setNow(T0 + offsetMin * 60_000);
+    h.setQuote("BTCUSDT", {
+      priceScaled: 4850000000000,
+      quoteAt: T0 - 10 * 60_000, // stale (>5m)
+      provider: "mexc",
+      candles: [],
+    });
+    const r = await runCronCycle(h.env, h.options);
+    assert.equal(r.staleQuotes, 1);
+    assert.equal(r.alertsSent, 0);
+    const st = h.db.sqlite
+      .prepare("SELECT last_checked_at FROM asset_monitor_state WHERE provider_symbol = 'BTCUSDT'")
+      .get();
+    assert.equal(st.last_checked_at, T0 + offsetMin * 60_000);
+  }
+
+  // T+25m: provedor recupera com preco atual abaixo do alvo (48.900), mas lookback traz o pavio de T+12m (50.100)
+  // Tambem inclui vela anterior a armed_at (T0 - 60s) acima do alvo para garantir que continua ignorada
+  const recoveryNow = T0 + 25 * 60_000;
+  h.setNow(recoveryNow);
+  const recoveryCandles = [
+    {
+      openTime: T0 - 60_000,
+      closeTime: T0 - 1,
+      openScaled: 4900000000000,
+      highScaled: 5200000000000,
+      lowScaled: 4850000000000,
+      closeScaled: 4880000000000,
+    },
+    {
+      openTime: T0 + 12 * 60_000,
+      closeTime: T0 + 13 * 60_000 - 1,
+      openScaled: 4890000000000,
+      highScaled: 5010000000000,
+      lowScaled: 4880000000000,
+      closeScaled: 4900000000000,
+    },
+  ];
+  h.setQuote("BTCUSDT", {
+    priceScaled: 4890000000000,
+    quoteAt: recoveryNow,
+    provider: "mexc",
+    candles: recoveryCandles,
+  });
+
+  const resRecovery = await runCronCycle(h.env, h.options);
+  assert.equal(resRecovery.alertsClaimed, 1);
+  assert.equal(resRecovery.alertsSent, 1);
+  assert.equal(h.sentMessages.length, 1);
+
+  const rowAfter = h.db.sqlite
+    .prepare("SELECT status, triggered_price_scaled FROM price_alerts WHERE id = 'gap-recovery-1'")
+    .get();
+  assert.equal(rowAfter.status, "triggered");
+  assert.equal(rowAfter.triggered_price_scaled, 5010000000000);
+
+  // T+30m: ciclo seguinte com a mesma vela ainda no lookback -> zero duplicidade
+  h.setNow(T0 + 30 * 60_000);
+  h.setQuote("BTCUSDT", {
+    priceScaled: 4895000000000,
+    quoteAt: T0 + 30 * 60_000,
+    provider: "mexc",
+    candles: recoveryCandles,
+  });
+  const resNext = await runCronCycle(h.env, h.options);
+  assert.equal(resNext.alertsClaimed, 0);
+  assert.equal(resNext.alertsSent, 0);
+  assert.equal(h.sentMessages.length, 1);
+});
+
+test("Etapa 2: contabiliza ativos distintos, evita falso warn na abertura B3 e alerta em >=75% do lookback (crypto ou rotacao)", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+  h.env.MAX_ASSETS_PER_RUN = "10";
+  h.linkUser("user-a", "chat-a");
+
+  // 4 alertas distribuidos em apenas 2 ativos distintos (BTCUSDT e PETR4.SA)
+  h.insertAlert({ id: "c1", market: "crypto", ticker: "BTC", providerSymbol: "BTCUSDT", target: 9000000000000 });
+  h.insertAlert({ id: "c2", market: "crypto", ticker: "BTC", providerSymbol: "BTCUSDT", target: 9100000000000 });
+  h.insertAlert({ id: "b1", market: "b3", ticker: "PETR4", providerSymbol: "PETR4.SA", target: 6000000000 });
+  h.insertAlert({ id: "b2", market: "b3", ticker: "PETR4", providerSymbol: "PETR4.SA", target: 6100000000 });
+
+  // PETR4 com gap de 16h (abertura matinal da B3) e BTC sem checagem previa -> NAO deve emitir warn
+  const sixteenHoursMs = 16 * 60 * 60 * 1000;
+  h.db.sqlite
+    .prepare(
+      "INSERT INTO asset_monitor_state (market, provider_symbol, last_checked_at) VALUES ('b3', 'PETR4.SA', ?)"
+    )
+    .run(now - sixteenHoursMs);
+
+  h.setQuote("BTCUSDT", { priceScaled: 4600000000000, quoteAt: now, provider: "mexc", candles: [] });
+  h.setQuote("PETR4.SA", { priceScaled: 3900000000, quoteAt: now, provider: "bitcoiniciantes-ia", candles: [] });
+
+  const warns = [];
+  const origWarn = console.warn;
+  console.warn = (msg) => warns.push(String(msg));
+  try {
+    const res1 = await runCronCycle(h.env, h.options);
+    assert.equal(res1.distinctActiveAssets, 2);
+    assert.equal(res1.assetsChecked, 2);
+    assert.equal(res1.estimatedRotationMs, 5 * 60 * 1000);
+    assert.equal(res1.maxCheckIntervalMs, sixteenHoursMs);
+    assert.equal(res1.maxCryptoCheckIntervalMs, 0);
+    assert.equal(
+      warns.filter((w) => w.includes("cron_rotation_lookback_warning")).length,
+      0
+    );
+
+    // Agora BTC (crypto 24/7) fica 46 min sem checar (>= 75% de 60 min) -> DEVE emitir warn
+    const fortySixMinMs = 46 * 60 * 1000;
+    h.db.sqlite
+      .prepare(
+        "UPDATE asset_monitor_state SET last_checked_at = ? WHERE market = 'crypto' AND provider_symbol = 'BTCUSDT'"
+      )
+      .run(now - fortySixMinMs);
+
+    const res2 = await runCronCycle(h.env, h.options);
+    assert.equal(res2.maxCryptoCheckIntervalMs, fortySixMinMs);
+    assert.equal(
+      warns.filter((w) => w.includes("cron_rotation_lookback_warning")).length,
+      1
+    );
+
+    // Tambem dispara warn por estimatedRotationMs >= 45 min (ex.: 9 ativos distintos com MAX_ASSETS_PER_RUN = 1)
+    warns.length = 0;
+    h.db.sqlite
+      .prepare("UPDATE asset_monitor_state SET last_checked_at = ?")
+      .run(now - 5 * 60 * 1000);
+    for (let i = 1; i <= 7; i += 1) {
+      const sym = `COIN${i}USDT`;
+      h.insertAlert({
+        id: `rot-${i}`,
+        market: "crypto",
+        ticker: `COIN${i}`,
+        providerSymbol: sym,
+        target: 9000000000000,
+      });
+      h.setQuote(sym, { priceScaled: 1000000000, quoteAt: now, provider: "mexc", candles: [] });
+    }
+    const res3 = await runCronCycle({ ...h.env, MAX_ASSETS_PER_RUN: "1" }, h.options);
+    assert.equal(res3.distinctActiveAssets, 9);
+    assert.equal(res3.estimatedRotationMs, 45 * 60 * 1000);
+    assert.equal(
+      warns.filter((w) => w.includes("cron_rotation_lookback_warning")).length,
+      1
+    );
+  } finally {
+    console.warn = origWarn;
+  }
+});
+
+test("Lease recovery pausa alerta em sending se o vinculo Telegram nao estiver ativo", async () => {
+  const now = 1_797_526_800_000;
+  const h = createCronHarness(now);
+
+  // user-unlinked nao tem registro em telegram_links; user-blocked tem status='blocked'
+  h.linkUser("user-blocked", "chat-blocked", "blocked");
+
+  h.insertAlert({
+    id: "lease-unlinked",
+    userId: "user-unlinked",
+    status: "sending",
+    leaseExpiresAt: now - 10_000,
+    deliveryAttempts: 1,
+  });
+  h.insertAlert({
+    id: "lease-blocked",
+    userId: "user-blocked",
+    target: 5200000000000,
+    status: "sending",
+    leaseExpiresAt: now - 10_000,
+    deliveryAttempts: 3,
+  });
+
+  const res = await runCronCycle(h.env, h.options);
+  assert.equal(res.skipped, false);
+
+  const r1 = h.db.sqlite
+    .prepare("SELECT status, lease_expires_at, next_attempt_at FROM price_alerts WHERE id = 'lease-unlinked'")
+    .get();
+  assert.equal(r1.status, "paused_no_telegram");
+  assert.equal(r1.lease_expires_at, null);
+  assert.equal(r1.next_attempt_at, null);
+
+  const r2 = h.db.sqlite
+    .prepare("SELECT status, lease_expires_at, next_attempt_at FROM price_alerts WHERE id = 'lease-blocked'")
+    .get();
+  assert.equal(r2.status, "paused_no_telegram");
+  assert.equal(r2.lease_expires_at, null);
+  assert.equal(r2.next_attempt_at, null);
+});

@@ -182,6 +182,9 @@
     if (code === 'TOO_MANY_PENDING_LINK_TOKENS') {
       return 'Muitos links de vínculo pendentes. Use um link já gerado ou aguarde alguns minutos.';
     }
+    if (code === 'RATE_LIMITED') {
+      return 'Muitas alterações em sequência. Aguarde alguns segundos e tente novamente.';
+    }
     if (status === 429 || code === 'MAX_ACTIVE_ALERTS_REACHED') {
       return 'Limite de 30 alertas ativos atingido. Exclua ou aguarde algum disparar.';
     }
@@ -355,7 +358,7 @@
         '<div class="eb-tga-head">' +
           '<div>' +
             '<h2 class="eb-tga-title" id="eb-tga-title">Alertas Telegram 24/7</h2>' +
-            '<p class="eb-tga-sub">Preço-alvo pessoal na nuvem, mesmo com o site fechado.</p>' +
+            '<p class="eb-tga-sub">Cripto 24/7 · B3 e EUA no horário do pregão, mesmo com o site fechado.</p>' +
           '</div>' +
           '<button type="button" class="eb-tga-close" id="eb-tga-close" aria-label="Fechar">&times;</button>' +
         '</div>' +
@@ -487,9 +490,14 @@
 
     var tickerPlaceholder = state.market === 'crypto' ? 'Ex: BTC, ETH, SOL' : (state.market === 'b3' ? 'Ex: PETR4, QBTC11' : 'Ex: NVDA, AAPL, MSTR');
     var pricePlaceholder = state.market === 'b3' ? 'Ex: 42,50' : 'Ex: 95000';
-    var b3Note = state.market === 'b3'
-      ? '<p class="eb-tga-note">B3: as cotações gratuitas possuem atraso aproximado de 15 minutos em relação ao pregão.</p>'
-      : '';
+    var marketNote = '';
+    if (state.market === 'crypto') {
+      marketNote = '<p class="eb-tga-note">Cripto: monitoramento 24/7 (inclusive fins de semana e feriados).</p>';
+    } else if (state.market === 'stock') {
+      marketNote = '<p class="eb-tga-note">Stock (EUA): monitoramento ativo apenas durante o horário do pregão regular dos EUA.</p>';
+    } else if (state.market === 'b3') {
+      marketNote = '<p class="eb-tga-note">B3: funciona apenas durante o pregão e possui atraso aproximado de 15 minutos nas cotações gratuitas — o alerta só começa a valer para cotações posteriores à criação (~15 min).</p>';
+    }
 
     formSlot.innerHTML =
       '<div class="eb-tga-tabs">' +
@@ -497,7 +505,7 @@
         '<button type="button" class="eb-tga-tab' + (state.market === 'stock' ? ' is-active' : '') + '" data-market="stock">Stock (EUA)</button>' +
         '<button type="button" class="eb-tga-tab' + (state.market === 'b3' ? ' is-active' : '') + '" data-market="b3">B3</button>' +
       '</div>' +
-      b3Note +
+      marketNote +
       '<form class="eb-tga-form" id="eb-tga-form">' +
         '<div class="eb-tga-field">' +
           '<label for="eb-tga-ticker">Ativo</label>' +

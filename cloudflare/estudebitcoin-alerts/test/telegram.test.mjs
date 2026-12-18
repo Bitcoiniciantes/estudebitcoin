@@ -548,3 +548,62 @@ test("DELETE /api/telegram/link e /desvincular apagam tokens pendentes e link-st
     0
   );
 });
+
+test("DELETE /api/telegram/link e /desvincular pausam alertas em status sending e limpam lease_expires_at", async () => {
+  const { worker, env, db } = createHarness(70_000_000);
+  db.sqlite
+    .prepare(
+      "INSERT INTO telegram_links (user_id, telegram_chat_id, telegram_username, status, linked_at, updated_at) VALUES ('user-a', '111001', 'a', 'active', 1000, 1000)"
+    )
+    .run();
+  db.sqlite
+    .prepare(
+      "INSERT INTO telegram_links (user_id, telegram_chat_id, telegram_username, status, linked_at, updated_at) VALUES ('user-b', '111002', 'b', 'active', 1000, 1000)"
+    )
+    .run();
+
+  insertTestAlert(db, { id: "s-a", userId: "user-a", status: "sending", target: 5000000000000 });
+  insertTestAlert(db, { id: "s-b", userId: "user-b", status: "sending", target: 5100000000000 });
+  db.sqlite
+    .prepare("UPDATE price_alerts SET lease_expires_at = 70300000 WHERE id IN ('s-a', 's-b')")
+    .run();
+
+  const jwtA = await signUserToken("user-a");
+  const delRes = await worker.fetch(
+    new Request("https://alerts.example.com/api/telegram/link", {
+      method: "DELETE",
+      headers: { Origin: ORIGIN, Authorization: `Bearer ${jwtA}` },
+    }),
+    env
+  );
+  assert.equal(delRes.status, 200);
+  const rowA = db.sqlite
+    .prepare("SELECT status, lease_expires_at FROM price_alerts WHERE id = 's-a'")
+    .get();
+  assert.equal(rowA.status, "paused_no_telegram");
+  assert.equal(rowA.lease_expires_at, null);
+
+  const unlinkRes = await worker.fetch(
+    new Request("https://alerts.example.com/api/telegram/webhook", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": WEBHOOK_SECRET,
+      },
+      body: JSON.stringify({
+        update_id: 7101,
+        message: {
+          chat: { id: 111002, type: "private" },
+          text: "/desvincular",
+        },
+      }),
+    }),
+    env
+  );
+  assert.equal(unlinkRes.status, 200);
+  const rowB = db.sqlite
+    .prepare("SELECT status, lease_expires_at FROM price_alerts WHERE id = 's-b'")
+    .get();
+  assert.equal(rowB.status, "paused_no_telegram");
+  assert.equal(rowB.lease_expires_at, null);
+});

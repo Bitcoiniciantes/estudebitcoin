@@ -376,3 +376,124 @@ test("GET /api/alerts retorna campos de auditoria completos nos disparos", async
   assert.equal(item.triggered_at, 9500500);
   assert.equal(item.triggeredPriceFormatted, "45.970,00 USDT");
 });
+
+test("Rate limit por UID em POST e PATCH /api/alerts retorna 429 com Retry-After e libera apos 60s", async () => {
+  const h = createHarness(20_000_000);
+  h.env.ALERT_WRITE_RATE_LIMIT_MAX = "3";
+  h.linkTelegram("user-a", "chat-a", "active");
+  h.linkTelegram("user-b", "chat-b", "active");
+  const tokenA = await signUserToken("user-a");
+  const tokenB = await signUserToken("user-b");
+
+  // 2 POSTs + 1 PATCH = 3 mutacoes permitidas para user-a
+  const r1 = await apiRequest(h.worker, h.env, {
+    method: "POST",
+    path: "/api/alerts",
+    token: tokenA,
+    body: { market: "crypto", ticker: "BTC", targetPrice: 50000 },
+  });
+  assert.equal(r1.status, 201);
+  const { alert } = await r1.json();
+
+  const r2 = await apiRequest(h.worker, h.env, {
+    method: "POST",
+    path: "/api/alerts",
+    token: tokenA,
+    body: { market: "crypto", ticker: "BTC", targetPrice: 51000 },
+  });
+  assert.equal(r2.status, 201);
+
+  const r3 = await apiRequest(h.worker, h.env, {
+    method: "PATCH",
+    path: `/api/alerts/${alert.id}`,
+    token: tokenA,
+    body: { targetPrice: 52000 },
+  });
+  assert.equal(r3.status, 200);
+
+  // 4a mutacao de user-a na mesma janela -> 429 com Retry-After
+  const r4 = await apiRequest(h.worker, h.env, {
+    method: "PATCH",
+    path: `/api/alerts/${alert.id}`,
+    token: tokenA,
+    body: { targetPrice: 53000 },
+  });
+  assert.equal(r4.status, 429);
+  const retryAfter = Number(r4.headers.get("Retry-After"));
+  assert.ok(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 60);
+  const body4 = await r4.json();
+  assert.equal(body4.code, "RATE_LIMITED");
+  assert.equal(body4.retryAfter, retryAfter);
+
+  // user-b nao e afetado pelo rate limit de user-a
+  const rB = await apiRequest(h.worker, h.env, {
+    method: "POST",
+    path: "/api/alerts",
+    token: tokenB,
+    body: { market: "crypto", ticker: "BTC", targetPrice: 55000 },
+  });
+  assert.equal(rB.status, 201);
+
+  // Apos 61s a janela de user-a reseta
+  h.advanceMs(61_000);
+  const r5 = await apiRequest(h.worker, h.env, {
+    method: "PATCH",
+    path: `/api/alerts/${alert.id}`,
+    token: tokenA,
+    body: { targetPrice: 54000 },
+  });
+  assert.equal(r5.status, 200);
+});
+
+test("PATCH (edicao e reativacao) zera delivery_attempts e lease_expires_at", async () => {
+  const h = createHarness(30_000_000);
+  h.linkTelegram("user-a", "chat-a", "active");
+  const tokenA = await signUserToken("user-a");
+
+  const createRes = await apiRequest(h.worker, h.env, {
+    method: "POST",
+    path: "/api/alerts",
+    token: tokenA,
+    body: { market: "crypto", ticker: "BTC", targetPrice: 50000 },
+  });
+  const { alert } = await createRes.json();
+
+  // Simula alerta pausado com delivery_attempts = 2 e lease_expires_at preenchido
+  h.db.sqlite
+    .prepare(
+      "UPDATE price_alerts SET status = 'paused_no_telegram', delivery_attempts = 2, lease_expires_at = 999999999 WHERE id = ?"
+    )
+    .run(alert.id);
+
+  const reactRes = await apiRequest(h.worker, h.env, {
+    method: "PATCH",
+    path: `/api/alerts/${alert.id}`,
+    token: tokenA,
+    body: { reactivate: true },
+  });
+  assert.equal(reactRes.status, 200);
+
+  let row = h.db.sqlite
+    .prepare("SELECT status, delivery_attempts, lease_expires_at FROM price_alerts WHERE id = ?")
+    .get(alert.id);
+  assert.equal(row.status, "active");
+  assert.equal(row.delivery_attempts, 0);
+  assert.equal(row.lease_expires_at, null);
+
+  // Tambem zera ao editar alerta ativo que ja teve tentativas anteriores
+  h.db.sqlite
+    .prepare("UPDATE price_alerts SET delivery_attempts = 2 WHERE id = ?")
+    .run(alert.id);
+  const editRes = await apiRequest(h.worker, h.env, {
+    method: "PATCH",
+    path: `/api/alerts/${alert.id}`,
+    token: tokenA,
+    body: { targetPrice: 51000 },
+  });
+  assert.equal(editRes.status, 200);
+  row = h.db.sqlite
+    .prepare("SELECT delivery_attempts, lease_expires_at FROM price_alerts WHERE id = ?")
+    .get(alert.id);
+  assert.equal(row.delivery_attempts, 0);
+  assert.equal(row.lease_expires_at, null);
+});

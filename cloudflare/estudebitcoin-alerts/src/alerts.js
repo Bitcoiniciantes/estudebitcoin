@@ -12,8 +12,53 @@ import {
 import { createLogger } from "./logger.js";
 import { fetchAssetQuote } from "./quotes.js";
 
+const WRITE_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const DEFAULT_WRITE_RATE_LIMIT_MAX = 40;
+const rateLimitStores = new WeakMap();
+const defaultRateLimitStore = new Map();
+
 function getNow(options) {
   return typeof options?.now === "function" ? options.now() : Date.now();
+}
+
+function getRateLimitStore(options) {
+  if (!options || typeof options !== "object") return defaultRateLimitStore;
+  let store = rateLimitStores.get(options);
+  if (!store) {
+    store = new Map();
+    rateLimitStores.set(options, store);
+  }
+  return store;
+}
+
+function checkWriteRateLimit(uid, env, options) {
+  const parsedMax = Number(env?.ALERT_WRITE_RATE_LIMIT_MAX);
+  const maxPerWindow =
+    Number.isInteger(parsedMax) && parsedMax > 0
+      ? parsedMax
+      : DEFAULT_WRITE_RATE_LIMIT_MAX;
+  const now = getNow(options);
+  const store = getRateLimitStore(options);
+
+  if (store.size > 500) {
+    for (const [key, entry] of store.entries()) {
+      if (entry.resetAt <= now) store.delete(key);
+    }
+  }
+
+  let entry = store.get(uid);
+  if (!entry || entry.resetAt <= now) {
+    entry = { count: 0, resetAt: now + WRITE_RATE_LIMIT_WINDOW_MS };
+    store.set(uid, entry);
+  }
+
+  if (entry.count >= maxPerWindow) {
+    const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    return { allowed: false, retryAfter };
+  }
+
+  entry.count += 1;
+  return { allowed: true, retryAfter: 0 };
 }
 
 function getMaxActiveAlerts(env) {
@@ -125,6 +170,21 @@ export async function handleListAlerts(request, env, options = {}) {
 export async function handleCreateAlert(request, env, options = {}) {
   const auth = await requireAuth(request, env, options);
   if (!auth.ok) return auth.response;
+
+  const rate = checkWriteRateLimit(auth.user.uid, env, options);
+  if (!rate.allowed) {
+    return jsonResponse(
+      request,
+      env,
+      {
+        error: `Muitas alteracoes em sequencia. Aguarde ${rate.retryAfter}s e tente novamente.`,
+        code: "RATE_LIMITED",
+        retryAfter: rate.retryAfter,
+      },
+      429,
+      { "Retry-After": String(rate.retryAfter) }
+    );
+  }
 
   const logger = createLogger(env);
   let body;
@@ -274,6 +334,21 @@ export async function handlePatchAlert(request, env, alertId, options = {}) {
   const auth = await requireAuth(request, env, options);
   if (!auth.ok) return auth.response;
 
+  const rate = checkWriteRateLimit(auth.user.uid, env, options);
+  if (!rate.allowed) {
+    return jsonResponse(
+      request,
+      env,
+      {
+        error: `Muitas alteracoes em sequencia. Aguarde ${rate.retryAfter}s e tente novamente.`,
+        code: "RATE_LIMITED",
+        retryAfter: rate.retryAfter,
+      },
+      429,
+      { "Retry-After": String(rate.retryAfter) }
+    );
+  }
+
   const logger = createLogger(env);
   let body;
   try {
@@ -396,6 +471,8 @@ export async function handlePatchAlert(request, env, alertId, options = {}) {
            status = 'active',
            armed_price_scaled = ?,
            armed_at = ?,
+           delivery_attempts = 0,
+           lease_expires_at = NULL,
            next_attempt_at = NULL,
            last_error = NULL,
            updated_at = ?

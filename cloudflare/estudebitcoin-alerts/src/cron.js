@@ -8,6 +8,9 @@ const LEASE_DURATION_MS = 5 * 60 * 1000;
 const MAX_DELIVERY_ATTEMPTS = 3;
 const BACKOFF_MS = [1 * 60 * 1000, 5 * 60 * 1000, 15 * 60 * 1000];
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const CRON_INTERVAL_MS = 5 * 60 * 1000;
+const CRON_LOOKBACK_MS = 60 * 60 * 1000;
+const LOOKBACK_WARN_THRESHOLD_MS = Math.floor(CRON_LOOKBACK_MS * 0.75); // 45 min
 
 function getNow(options) {
   return typeof options?.now === "function" ? options.now() : Date.now();
@@ -37,9 +40,11 @@ function getBackoffMs(attempts) {
 
 /**
  * Avalia se o alerta foi atingido respeitando estritamente armed_at.
- * Candles com abertura anterior ou igual a armed_at NAO usam high/low.
+ * Candles com abertura anterior a armed_at NAO usam high/low.
+ * Nao filtra por prevCheckedAt para nao perder pavios ocorridos durante
+ * janelas de indisponibilidade ou stale_quote do provedor.
  */
-export function evaluateAlertTrigger(alert, quote, prevCheckedAt = 0) {
+export function evaluateAlertTrigger(alert, quote) {
   const target = alert.target_price_scaled;
   const direction = alert.direction;
   const current = quote.priceScaled;
@@ -55,17 +60,11 @@ export function evaluateAlertTrigger(alert, quote, prevCheckedAt = 0) {
     return { triggered: true, triggerPriceScaled: current };
   }
 
-  const candlePeriodMs = alert.market === "crypto" ? 60 * 1000 : 15 * 60 * 1000;
-  const prevChecked = Number(prevCheckedAt || 0);
   const candles = Array.isArray(quote.candles) ? quote.candles : [];
   for (const candle of candles) {
     if (!candle || !Number.isFinite(candle.openTime)) continue;
-    const closeTime =
-      Number.isFinite(candle.closeTime) && candle.closeTime > 0
-        ? candle.closeTime
-        : candle.openTime + candlePeriodMs;
-    // Regra estrita: apenas candles abertos a partir de armed_at cujo fechamento e posterior a prevCheckedAt
-    if (candle.openTime >= armedAt && closeTime > prevChecked) {
+    // Regra estrita: apenas candles abertos a partir de armed_at usam high/low
+    if (candle.openTime >= armedAt) {
       const candidate = direction === "ABOVE" ? candle.highScaled : candle.lowScaled;
       if (isHit(candidate)) {
         return { triggered: true, triggerPriceScaled: candidate };
@@ -78,14 +77,28 @@ export function evaluateAlertTrigger(alert, quote, prevCheckedAt = 0) {
 
 async function recoverExpiredLeases(env, now) {
   const expired = await env.DB.prepare(
-    `SELECT id, delivery_attempts
-     FROM price_alerts
-     WHERE status = 'sending' AND lease_expires_at IS NOT NULL AND lease_expires_at < ?`
+    `SELECT pa.id, pa.delivery_attempts, tl.status AS link_status
+     FROM price_alerts pa
+     LEFT JOIN telegram_links tl ON tl.user_id = pa.user_id
+     WHERE pa.status = 'sending' AND pa.lease_expires_at IS NOT NULL AND pa.lease_expires_at < ?`
   )
     .bind(now)
     .all();
 
   for (const row of expired?.results || []) {
+    if (row.link_status !== "active") {
+      await env.DB.prepare(
+        `UPDATE price_alerts
+         SET status = 'paused_no_telegram',
+             lease_expires_at = NULL,
+             next_attempt_at = NULL,
+             updated_at = ?
+         WHERE id = ? AND status = 'sending'`
+      )
+        .bind(now, row.id)
+        .run();
+      continue;
+    }
     if (Number(row.delivery_attempts || 0) >= MAX_DELIVERY_ATTEMPTS) {
       await env.DB.prepare(
         `UPDATE price_alerts
@@ -293,11 +306,18 @@ export async function runCronCycle(env, options = {}) {
 
   const runId = crypto.randomUUID();
   let assetsChecked = 0;
+  let distinctActiveAssets = 0;
+  let estimatedRotationMs = 0;
+  let maxCheckIntervalMs = 0;
+  let maxCryptoCheckIntervalMs = 0;
+  let slowestAsset = null;
+  let slowestCryptoAsset = null;
   let alertsClaimed = 0;
   let alertsSent = 0;
   let alertsFailed = 0;
   let staleQuotes = 0;
   const errors = [];
+  const providerCircuit = new Map();
 
   try {
     await recoverExpiredLeases(env, now);
@@ -310,6 +330,22 @@ export async function runCronCycle(env, options = {}) {
     if (openMarkets.length > 0) {
       const placeholders = openMarkets.map(() => "?").join(", ");
       const maxAssets = getMaxAssetsPerRun(env);
+
+      const countRow = await env.DB.prepare(
+        `SELECT COUNT(DISTINCT pa.market || ':' || pa.provider_symbol) AS total_assets
+         FROM price_alerts pa
+         INNER JOIN telegram_links tl ON tl.user_id = pa.user_id AND tl.status = 'active'
+         WHERE pa.status = 'active'
+           AND (pa.next_attempt_at IS NULL OR pa.next_attempt_at <= ?)
+           AND pa.market IN (${placeholders})`
+      )
+        .bind(now, ...openMarkets)
+        .first();
+      distinctActiveAssets = Number(countRow?.total_assets || 0);
+      estimatedRotationMs =
+        distinctActiveAssets > 0
+          ? Math.ceil(distinctActiveAssets / maxAssets) * CRON_INTERVAL_MS
+          : 0;
 
       const assetsRes = await env.DB.prepare(
         `SELECT DISTINCT pa.market, pa.provider_symbol, COALESCE(ams.last_checked_at, 0) AS prev_checked_at
@@ -329,11 +365,24 @@ export async function runCronCycle(env, options = {}) {
       const assets = assetsRes?.results || [];
       for (const asset of assets) {
         assetsChecked += 1;
+        const prevChecked = Number(asset.prev_checked_at || 0);
+        if (prevChecked > 0 && now >= prevChecked) {
+          const intervalMs = now - prevChecked;
+          if (intervalMs > maxCheckIntervalMs) {
+            maxCheckIntervalMs = intervalMs;
+            slowestAsset = `${asset.market}:${asset.provider_symbol}`;
+          }
+          if (asset.market === "crypto" && intervalMs > maxCryptoCheckIntervalMs) {
+            maxCryptoCheckIntervalMs = intervalMs;
+            slowestCryptoAsset = `${asset.market}:${asset.provider_symbol}`;
+          }
+        }
         let quote;
         try {
           quote = await fetchAssetQuote(asset.market, asset.provider_symbol, env, {
             ...options,
             includeCandles: true,
+            providerCircuit,
           });
         } catch (err) {
           errors.push(`${asset.provider_symbol}:quote_error`);
@@ -389,11 +438,7 @@ export async function runCronCycle(env, options = {}) {
           .all();
 
         for (const alert of candidateAlerts?.results || []) {
-          const evalRes = evaluateAlertTrigger(
-            alert,
-            quote,
-            Number(asset.prev_checked_at || 0)
-          );
+          const evalRes = evaluateAlertTrigger(alert, quote);
           if (!evalRes.triggered) continue;
 
           const claimRes = await env.DB.prepare(
@@ -454,23 +499,56 @@ export async function runCronCycle(env, options = {}) {
       ).bind(finishedAt),
     ]);
 
+    const effectiveRotationLagMs = Math.max(
+      maxCryptoCheckIntervalMs,
+      estimatedRotationMs
+    );
+    if (effectiveRotationLagMs >= LOOKBACK_WARN_THRESHOLD_MS) {
+      logger.warn("cron_rotation_lookback_warning", {
+        runId,
+        distinctActiveAssets,
+        assetsChecked,
+        estimatedRotationMs,
+        maxCryptoCheckIntervalMs,
+        maxCheckIntervalMs,
+        lookbackMs: CRON_LOOKBACK_MS,
+        utilizationPct: Math.round((effectiveRotationLagMs / CRON_LOOKBACK_MS) * 100),
+        slowestCryptoAsset,
+        slowestAsset,
+      });
+    }
+
+    const trippedProviders = Array.from(providerCircuit.entries()).map(
+      ([provider, reason]) => `${provider}:${reason}`
+    );
+
     logger.info("cron_completed", {
       runId,
       assetsChecked,
+      distinctActiveAssets,
+      estimatedRotationMs,
+      maxCheckIntervalMs,
+      maxCryptoCheckIntervalMs,
       alertsClaimed,
       alertsSent,
       alertsFailed,
       staleQuotes,
+      trippedProviders,
     });
 
     return {
       skipped: false,
       runId,
       assetsChecked,
+      distinctActiveAssets,
+      estimatedRotationMs,
+      maxCheckIntervalMs,
+      maxCryptoCheckIntervalMs,
       alertsClaimed,
       alertsSent,
       alertsFailed,
       staleQuotes,
+      trippedProviders,
     };
   } catch (err) {
     const finishedAt = getNow(options);
