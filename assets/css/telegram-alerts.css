@@ -389,16 +389,6 @@
   color: #f7931a;
 }
 
-.eb-tga-note {
-  margin: 0 0 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(59, 130, 246, 0.1);
-  border: 1px solid rgba(59, 130, 246, 0.26);
-  font-size: 12px;
-  color: #bfdbfe;
-}
-
 .eb-tga-form {
   display: grid;
   grid-template-columns: 1fr 1fr auto;
@@ -576,12 +566,13 @@
 
 @media (max-width: 640px) {
   .eb-tga-overlay {
-    padding: 10px;
+    padding: 16px 12px;
   }
   .eb-tga-modal {
     padding: 13px 12px;
     border-radius: 12px;
-    max-height: 92vh;
+    max-height: 78vh;
+    max-height: 78dvh;
     overflow-x: hidden;
   }
   #eb-tga-body,
@@ -657,12 +648,6 @@
     padding: 6px 4px;
     border-radius: 7px;
   }
-  .eb-tga-note {
-    font-size: 10px;
-    padding: 5px 8px;
-    margin-bottom: 7px;
-    border-radius: 6px;
-  }
   .eb-tga-msg {
     font-size: 10.5px;
     padding: 6px 9px;
@@ -677,11 +662,18 @@
     margin-bottom: 9px;
   }
   .eb-tga-form {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
     padding: 8px 9px;
-    gap: 6px;
+    gap: 8px;
     margin-bottom: 4px;
     border-radius: 8px;
+  }
+  .eb-tga-form .eb-tga-field {
+    min-width: 0;
+  }
+  #eb-tga-submit {
+    grid-column: 1 / -1;
+    width: 100%;
   }
   .eb-tga-field label {
     font-size: 10px;
@@ -762,5 +754,27 @@
   .eb-tga-empty {
     font-size: 10.5px;
     padding: 5px 0;
+  }
+}
+
+@media (max-height: 560px) {
+  .eb-tga-overlay {
+    padding: 8px;
+  }
+  .eb-tga-modal {
+    max-height: 92vh;
+    max-height: 92dvh;
+    padding: 12px 14px;
+  }
+  #eb-tga-body {
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  #eb-tga-lists-slot {
+    overflow: visible;
+    flex: none;
+    padding-right: 0;
   }
 }
