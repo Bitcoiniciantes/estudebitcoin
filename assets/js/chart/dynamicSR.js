@@ -66,7 +66,7 @@ window.DynamicSR = (function () {
    * @param {string} timeframe - timeframe atual (ex: "1D")
    * @returns {Object|null} - { support, resistance } ou null
    */
-  function activate(symbol, candlesHistory, timeframe) {
+  function activate(symbol, candlesHistory, timeframe, options) {
     // CORREÇÃO: Normalizar símbolo antes de usar
     symbol = window.BI && window.BI.normalizeSymbol ? window.BI.normalizeSymbol(symbol) : symbol;
     
@@ -113,10 +113,13 @@ window.DynamicSR = (function () {
     window.AlertEngine.unlockAudio();
 
     // CORREÇÃO 4: Registrar no motor de alertas com source=GRAPH
-    window.AlertEngine.setAlertLevels(symbol, result.support, result.resistance, {
-      source: 'GRAPH',
-      timeframe: timeframe
-    });
+    var registerAlert = !options || options.registerAlert !== false;
+    if (registerAlert) {
+      window.AlertEngine.setAlertLevels(symbol, result.support, result.resistance, {
+        source: 'GRAPH',
+        timeframe: timeframe
+      });
+    }
 
     return { support: result.support, resistance: result.resistance };
   }
@@ -134,7 +137,7 @@ window.DynamicSR = (function () {
   /**
    * Alterna estado ativo/inativo.
    */
-  function toggle(symbol, candlesHistory, timeframe) {
+  function toggle(symbol, candlesHistory, timeframe, options) {
     // CORREÇÃO: Normalizar símbolo antes de usar
     symbol = window.BI && window.BI.normalizeSymbol ? window.BI.normalizeSymbol(symbol) : symbol;
     
@@ -142,7 +145,7 @@ window.DynamicSR = (function () {
       deactivate();
       return null;
     }
-    return activate(symbol, candlesHistory, timeframe);
+    return activate(symbol, candlesHistory, timeframe, options);
   }
 
   function isActive() { return active; }
@@ -241,7 +244,7 @@ window.DynamicSR = (function () {
   /**
    * Recalcula S/R para o novo ativo se estiver ativo.
    */
-  function recalculate(symbol, candlesHistory, timeframe) {
+  function recalculate(symbol, candlesHistory, timeframe, options) {
     // CORREÇÃO: Normalizar símbolo antes de usar
     symbol = window.BI && window.BI.normalizeSymbol ? window.BI.normalizeSymbol(symbol) : symbol;
     
@@ -286,10 +289,13 @@ window.DynamicSR = (function () {
     if (window.AlertEngine) {
       window.AlertEngine.unlockAudio();
       // CORREÇÃO 4: Registrar no motor de alertas com source=GRAPH
-      window.AlertEngine.setAlertLevels(symbol, result.support, result.resistance, {
-        source: 'GRAPH',
-        timeframe: timeframe
-      });
+      var registerAlert = !options || options.registerAlert !== false;
+      if (registerAlert) {
+        window.AlertEngine.setAlertLevels(symbol, result.support, result.resistance, {
+          source: 'GRAPH',
+          timeframe: timeframe
+        });
+      }
     }
     return { support: result.support, resistance: result.resistance };
   }

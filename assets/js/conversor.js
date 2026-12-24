@@ -932,7 +932,7 @@ document.addEventListener('DOMContentLoaded', () => {
       srAutoActivate = false;
       const symbol = getSRSymbol();
       if (symbol) {
-        window.DynamicSR.activate(symbol, candlesHistory, activeTimeframe);
+        window.DynamicSR.activate(symbol, candlesHistory, activeTimeframe, { registerAlert: shouldRegisterSRAlert() });
         if (srToggleBtn) {
           srToggleBtn.setAttribute('aria-pressed', 'true');
           srToggleBtn.title = 'Desligar S/R Dinâmico';
@@ -944,7 +944,7 @@ document.addEventListener('DOMContentLoaded', () => {
     else if (window.DynamicSR && window.DynamicSR.isActive()) {
       var sym = getSRSymbol();
       if (sym) {
-        window.DynamicSR.recalculate(sym, candlesHistory, activeTimeframe);
+        window.DynamicSR.recalculate(sym, candlesHistory, activeTimeframe, { registerAlert: shouldRegisterSRAlert() });
       } else {
         window.DynamicSR.deactivate();
       }
@@ -1792,12 +1792,23 @@ document.addEventListener('DOMContentLoaded', () => {
     // CORREÇÃO: Normalizar símbolo para garantir consistência
     return window.BI && window.BI.normalizeSymbol ? window.BI.normalizeSymbol(rawSymbol) : rawSymbol;
   }
+  function shouldRegisterSRAlert() {
+    const cfg = getChartConfig();
+    if (!cfg || cfg.invert) return false;
+    if (/USDT$/i.test(cfg.symbol)) return true;
+    return Boolean(
+      externalAsset &&
+      externalAsset.kind === 'crypto' &&
+      String(externalAsset.symbol || '').toUpperCase() === 'USDT-BRL' &&
+      String(cfg.symbol || '').toUpperCase() === 'USDTBRL'
+    );
+  }
   if (srToggleBtn) srToggleBtn.addEventListener('click', () => {
     hideTooltip();
     const symbol = getSRSymbol();
     if (!symbol) { alert('Alarme Suporte e Resistência somente para cripto.'); return; }
     if (!candlesHistory || candlesHistory.length < 2) { alert('Aguardando dados do gráfico...'); return; }
-    const levels = window.DynamicSR.toggle(symbol, candlesHistory, activeTimeframe);
+    const levels = window.DynamicSR.toggle(symbol, candlesHistory, activeTimeframe, { registerAlert: shouldRegisterSRAlert() });
     const isActive = window.DynamicSR.isActive();
     srToggleBtn.setAttribute('aria-pressed', String(isActive));
     srToggleBtn.title = isActive ? 'Desligar S/R Dinâmico' : 'S/R Dinâmico — Suporte e Resistência da última vela fechada';
