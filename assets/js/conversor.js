@@ -812,10 +812,6 @@ document.addEventListener('DOMContentLoaded', () => {
         candlesHistory = nextCandles;
         updateChartFromCandles();
         connectKlineStream();
-        if (window.DynamicSR && window.DynamicSR.isActive()) {
-          window.DynamicSR.recalculate(config.symbol, candlesHistory, activeTimeframe);
-          drawActiveChart();
-        }
         void extendVisualHistory(config, tf);
       }
       else { console.warn('Klines response empty or invalid', { symbol: config.symbol, timeframe: activeTimeframe }); setLiveStatus(false); }
@@ -931,7 +927,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const lows = candlesHistory.map(candle => candle.low);
     const lastClose = candlesHistory[candlesHistory.length - 1].close;
     renderStats(Math.max(...highs), Math.min(...lows), ((lastClose - openPriceReference) / openPriceReference) * 100);
-    drawActiveChart();
     // Auto-ativar S/R no primeiro load
     if (srAutoActivate && window.DynamicSR && window.AlertEngine && candlesHistory.length >= 2) {
       srAutoActivate = false;
@@ -943,21 +938,25 @@ document.addEventListener('DOMContentLoaded', () => {
           srToggleBtn.title = 'Desligar S/R Dinâmico';
         }
         syncMfsHeaderDisplay?.();
-        drawActiveChart();
       }
     }
     // Recalcular S/R ao trocar timeframe/ativo (mantém ativo)
-    else if (window.DynamicSR && window.DynamicSR.isActive() && window.AlertEngine && candlesHistory.length >= 2) {
+    else if (window.DynamicSR && window.DynamicSR.isActive()) {
       var sym = getSRSymbol();
       if (sym) {
         window.DynamicSR.recalculate(sym, candlesHistory, activeTimeframe);
-        drawActiveChart();
       } else {
         window.DynamicSR.deactivate();
-        if (srToggleBtn) srToggleBtn.setAttribute('aria-pressed', 'false');
+      }
+      if (!window.DynamicSR.isActive()) {
+        if (srToggleBtn) {
+          srToggleBtn.setAttribute('aria-pressed', 'false');
+          srToggleBtn.title = 'S/R Dinâmico — Suporte e Resistência da última vela fechada';
+        }
         syncMfsHeaderDisplay?.();
       }
     }
+    drawActiveChart();
   }
 
   function drawActiveChart() {
@@ -2716,6 +2715,36 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    function patchMfsChipInPlace(sym) {
+      if (!mfsGrid || !mfsPopover || mfsPopover.hidden || !sym) return;
+      const chips = mfsGrid.querySelectorAll('.preev__fs-chip');
+      let targetChip = null;
+      for (const chip of chips) {
+        if (String(chip.dataset.fsSymbol || '').toUpperCase() === sym) {
+          targetChip = chip;
+          break;
+        }
+      }
+      if (!targetChip) return;
+      const catalog = getCatalog();
+      const cats = catalog?.categories || {};
+      let found = null;
+      for (const tab of ['crypto', 'stocks', 'b3']) {
+        found = (cats[tab] || []).find(item => String(item.symbol || '').toUpperCase() === sym);
+        if (found) break;
+      }
+      if (!found) return;
+      const resolved = resolveFsQuote(found);
+      const priceEl = targetChip.querySelector('.preev__fs-chip-price');
+      const pctEl = targetChip.querySelector('.preev__fs-chip-pct');
+      if (priceEl) priceEl.textContent = formatChipPrice(resolved);
+      if (pctEl) {
+        const chInfo = formatChipChange(resolved.changePct);
+        pctEl.className = 'preev__fs-chip-pct' + chInfo.cls;
+        pctEl.textContent = chInfo.text;
+      }
+    }
+
     function openMfsPopover(focusSearch = false) {
       if (!mfsPopover) return;
       closeMfsMenu();
@@ -2830,8 +2859,11 @@ document.addEventListener('DOMContentLoaded', () => {
       syncMfsHeaderState();
       if (mfsPopover && !mfsPopover.hidden) renderMfsGrid();
     });
-    window.addEventListener('estudebitcoin:ticker-price', () => {
-      if (mfsPopover && !mfsPopover.hidden) renderMfsGrid();
+    window.addEventListener('estudebitcoin:ticker-price', e => {
+      if (!mfsPopover || mfsPopover.hidden) return;
+      const sym = String(e?.detail?.symbol || '').trim().toUpperCase();
+      if (!sym) return;
+      patchMfsChipInPlace(sym);
     });
 
     const enterPseudoFullscreen = () => {
