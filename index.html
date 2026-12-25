@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://api.binance.com" />
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="assets/css/main.css?v=2" />
-  <link rel="stylesheet" href="assets/css/widgets.css?v=23" />
+  <link rel="stylesheet" href="assets/css/widgets.css?v=25" />
 
   <link rel="stylesheet" href="assets/css/login.css?v=2" />
   <link rel="stylesheet" href="assets/css/painel-ativos.css?v=6" />
@@ -283,23 +283,7 @@
       max-width: 100%; width: 100%; margin: 0;
     }
 
-    /* Compact BTC Ticker (50% smaller) */
-    .btc-ultra-card.btc-compact { padding: 12px 16px 10px; }
-    .btc-ultra-card.btc-compact .btc-top { margin-bottom: 4px; }
-    .btc-ultra-card.btc-compact .btc-price { font-size: 1.6rem; }
-    .btc-ultra-card.btc-compact .btc-price-area { margin-bottom: 6px; }
-    .btc-ultra-card.btc-compact .btc-cols-grid { padding: 8px 10px; gap: 8px; }
-    .btc-ultra-card.btc-compact .btc-chart-box { height: 60px !important; }
-    .btc-ultra-card.btc-compact .btc-chart-box canvas { height: 60px !important; }
-    .btc-ultra-card.btc-compact .btc-footer-row {
-      display: block;
-      margin-top: 2px;
-    }
-    .btc-ultra-card.btc-compact .btc-top-variation {
-      min-height: 15px;
-      margin-top: 5px !important;
-      line-height: 1.25;
-    }
+    /* BTC Ticker — layout controlado em assets/css/widgets.css */
 
     /* Dark cards for widgets without own bg */
     .dark-card {
@@ -1803,24 +1787,7 @@
     /* Halving */
     #halving-root { margin: 0; }
 
-    /* BTC Ticker compacto */
-    .btc-ultra-card { padding: 10px 12px 8px !important; border-radius: 16px !important; }
-    .btc-top { margin-bottom: 6px !important; }
-    .btc-icon-wrap { display: none !important; }
-    .btc-name { font-size: 0.85rem !important; }
-    .btc-pair { font-size: 0.6rem !important; }
-    .btc-price-area { margin-bottom: 6px !important; }
-    .btc-price { font-size: clamp(1.8rem, 2.5vw, 2.4rem) !important; }
-    .btc-change-badge { font-size: 0.75rem !important; padding: 3px 8px !important; }
-    .btc-cols-grid { margin-bottom: 6px !important; border-radius: 10px !important; }
-    .btc-col-item { padding: 10px 8px !important; }
-    .bci-label { font-size: 0.6rem !important; }
-    .bci-price { font-size: 0.85rem !important; }
-    .bci-change { font-size: 0.7rem !important; }
-    .btc-chart-box { border-radius: 8px !important; }
-    .btc-chart-box canvas { height: 50px !important; }
-    .btc-footer-row { margin-top: 2px !important; }
-    .btc-footer span { font-size: 0.6rem !important; }
+    /* BTC Ticker — estilos no assets/css/widgets.css */
 
     /* Responsive */
     @media (max-width: 1200px) {
@@ -2050,51 +2017,44 @@
       <div class="btc-top">
         <div class="btc-coin">
           <div class="btc-icon-wrap"><div class="btc-icon" aria-hidden="true">&#8383;</div></div>
-          <div>
-            <div class="btc-name">Bitcoin Iniciantes</div>
-            <div class="btc-pair">BTC / USD</div>
-          </div>
+          <div class="btc-pair">BTC / USD</div>
+          <div class="btc-footer-right btc-tf-badge">1H</div>
+        </div>
+        <div class="btc-price-area">
+          <div class="btc-price" id="btcPrice">$ —</div>
+          <div class="btc-change-badge" id="btcChange24h">—</div>
         </div>
         <div class="btc-status">
           <span class="btc-live-dot" id="btcDot"></span>
           <span class="btc-status-text" id="btcStatusTxt">AO VIVO</span>
         </div>
       </div>
-      <div class="btc-price-area">
-        <div class="btc-price" id="btcPrice">$ —</div>
-        <div class="btc-change-badge" id="btcChange24h">—</div>
-      </div>
-      <div class="btc-cols-grid">
-        <div class="btc-col-item">
-          <div class="bci-label">BTC / BRL</div>
-          <div class="bci-price" id="btcPriceBrl"> —</div>
-          <div class="bci-change" id="btcChangeBrl">—</div>
+      <div class="btc-body">
+        <div class="btc-chart-box">
+          <canvas id="btcMiniChart"></canvas>
         </div>
-        <div class="btc-col-divider"></div>
-        <div class="btc-col-item">
-          <div class="bci-label">MSTR</div>
-          <div class="bci-price" id="btcPriceMstr">$ —</div>
-          <div class="bci-change" id="mstrChange">—</div>
-        </div>
-        <div class="btc-col-divider"></div>
-        <div class="btc-col-item">
-          <div class="bci-label">USD / BRL</div>
-          <div class="bci-price" id="btcPriceUsdBrl"> —</div>
-          <div class="bci-change" id="usdChange">—</div>
-        </div>
-      </div>
-      <div class="btc-chart-box">
-        <canvas id="btcMiniChart" height="72"></canvas>
-      </div>
-      <div class="btc-footer-row">
-        <div class="btc-footer">
-          <div class="btc-footer-left">
-            <span class="btc-pulse"></span>
-            <span>LIVE STREAM</span>
+        <div class="btc-side-col">
+          <div class="btc-cols-grid">
+            <div class="btc-col-item">
+              <div class="bci-label">BTC / BRL</div>
+              <div class="bci-price" id="btcPriceBrl"> —</div>
+              <div class="bci-change" id="btcChangeBrl">—</div>
+            </div>
+            <div class="btc-col-item">
+              <div class="bci-label">MSTR</div>
+              <div class="bci-price" id="btcPriceMstr">$ —</div>
+              <div class="bci-change" id="mstrChange">—</div>
+            </div>
+            <div class="btc-col-item">
+              <div class="bci-label">USD / BRL</div>
+              <div class="bci-price" id="btcPriceUsdBrl"> —</div>
+              <div class="bci-change" id="usdChange">—</div>
+            </div>
           </div>
-          <div class="btc-footer-right">1H</div>
+          <div class="btc-top-var-box">
+            <div id="btcTopVariation" class="btc-top-variation"></div>
+          </div>
         </div>
-        <div id="btcTopVariation" style="font-size:12px; font-weight:600; margin-top:6px; text-align:center; color:#ffffff;"></div>
       </div>
     </div>
   </div>
@@ -3399,7 +3359,7 @@
 <script src="assets/js/chart/dynamicSR.js?v=2"></script>
 <script defer src="assets/js/chart/converter-chart-view.js?v=26"></script>
 <script defer src="assets/js/chart/fullscreen-rsi-pane.js?v=1"></script>
-<script defer src="assets/js/main.js?v=20261213-1"></script>
+<script defer src="assets/js/main.js?v=20261225-1"></script>
 <script defer src="assets/js/conversor.js?v=42"></script>
 <script defer src="assets/js/analista-ia.js?v=13"></script>
 <script defer src="assets/js/ticker-widget.js?v=37"></script>

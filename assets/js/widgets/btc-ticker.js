@@ -32,41 +32,65 @@ window.BIWidgets.btcTicker = function initBtcTicker() {
   var topVariationEl = document.getElementById('btcTopVariation');
 
   var flashTimer = null;
+  var lastChartW = 0;
+  var lastChartH = 0;
 
   function updateTopVariation(currentPrice) {
     if (!topVariationEl || !currentPrice) return;
     var pct = ((currentPrice - TOP_REFERENCE) / TOP_REFERENCE) * 100;
     var arrow = pct >= 0 ? '\u25B2 +' : '\u25BC ';
     var color = pct >= 0 ? '#00ffae' : '#ff4d6d';
-    topVariationEl.innerHTML = 'Varia\u00e7\u00e3o do topo at\u00e9 o momento: ' +
+    topVariationEl.innerHTML = 'Topo/Hoje: ' +
       '<span style="color:' + color + '">' + arrow + pct.toFixed(2) + '%</span>';
     topVariationEl.className = 'btc-top-variation ' + (pct >= 0 ? 'up' : 'down');
   }
 
   function drawChart() {
     if (!ctx || candles.length < 2) return;
-    var dpr = window.devicePixelRatio || 1;
-    var w = canvas.offsetWidth;
-    var h = 72;
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.scale(dpr, dpr);
+    var rect = canvas.getBoundingClientRect();
+    var w = Math.round(rect.width);
+    var h = Math.round(rect.height);
+    if (!w || !h) return;
+
+    var dpr = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    lastChartW = w;
+    lastChartH = h;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+
+    var padY = Math.max(6, Math.round(h * 0.08));
+    var padX = 6;
+    var plotW = Math.max(1, w - padX * 2);
+    var plotH = Math.max(1, h - padY * 2);
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 1;
+    for (var g = 1; g <= 4; g++) {
+      var gy = Math.round(padY + (plotH * g) / 5) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(padX, gy);
+      ctx.lineTo(w - padX, gy);
+      ctx.stroke();
+    }
+    ctx.restore();
 
     var min = Math.min.apply(null, candles.map(function (c) { return c.l; }));
     var max = Math.max.apply(null, candles.map(function (c) { return c.h; }));
     var range = max - min || 1;
-    var spacing = w / candles.length;
+    var spacing = plotW / candles.length;
     var candleWidth = spacing * 0.52;
 
     for (var i = 0; i < candles.length; i++) {
       var c = candles[i];
-      var x = i * spacing + spacing / 2;
-      var yOpen = h - ((c.o - min) / range) * h;
-      var yClose = h - ((c.c - min) / range) * h;
-      var yHigh = h - ((c.h - min) / range) * h;
-      var yLow = h - ((c.l - min) / range) * h;
+      var x = padX + i * spacing + spacing / 2;
+      var yOpen = padY + plotH - ((c.o - min) / range) * plotH;
+      var yClose = padY + plotH - ((c.c - min) / range) * plotH;
+      var yHigh = padY + plotH - ((c.h - min) / range) * plotH;
+      var yLow = padY + plotH - ((c.l - min) / range) * plotH;
       var color = c.c >= c.o ? '#00ffae' : '#ff4d6d';
 
       ctx.strokeStyle = color;
@@ -227,12 +251,22 @@ window.BIWidgets.btcTicker = function initBtcTicker() {
     ws.onerror = function () { ws.close(); };
   }
 
-  canvas.width = canvas.offsetWidth;
   // WS (preços ao vivo) e klines (mini-gráfico) em paralelo: um klines lento
   // ou travado não pode mais atrasar os preços.
   connect();
   fetchChartData();
   fetchMSTR();
   setInterval(fetchMSTR, 60000);
+  if (typeof ResizeObserver === 'function') {
+    var chartResizeObserver = new ResizeObserver(function () {
+      var rect = canvas.getBoundingClientRect();
+      var w = Math.round(rect.width);
+      var h = Math.round(rect.height);
+      if (w > 0 && h > 0 && (w !== lastChartW || h !== lastChartH)) {
+        drawChart();
+      }
+    });
+    chartResizeObserver.observe(canvas.parentElement || canvas);
+  }
   window.addEventListener('resize', drawChart);
 };
