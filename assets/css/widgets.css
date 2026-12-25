@@ -344,6 +344,60 @@
   }
 }
 
+@media (orientation: landscape) and (max-height: 500px) {
+  .btc-ultra-card {
+    max-width: 100%;
+    height: calc(100vh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    height: calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    min-height: 0;
+    max-height: calc(100dvh - 64px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    padding: 8px 12px;
+    gap: 6px;
+    border-radius: 14px;
+  }
+  .btc-top {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .btc-coin { order: 1; }
+  .btc-price-area {
+    order: 2;
+    grid-column: auto;
+    justify-content: center;
+    gap: 8px;
+  }
+  .btc-status {
+    order: 3;
+    justify-self: end;
+    padding: 3px 9px;
+    gap: 5px;
+  }
+  .btc-icon { width: 22px; height: 22px; font-size: 0.85rem; }
+  .btc-pair { font-size: 11px; }
+  .btc-footer-right,
+  .btc-tf-badge { font-size: 10px; padding: 2px 6px; }
+  .btc-status-text { font-size: 10px; }
+  .btc-live-dot { width: 7px; height: 7px; }
+  .btc-price { font-size: clamp(1.15rem, 3vw, 1.55rem); }
+  .btc-change-badge { font-size: 10px; padding: 3px 7px; }
+  .btc-body {
+    grid-template-columns: minmax(0, 73%) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .btc-side-col { gap: 4px; }
+  .btc-cols-grid { gap: 4px; }
+  .btc-col-item {
+    padding: 3px 8px;
+    gap: 1px;
+    border-radius: 8px;
+  }
+  .bci-label { font-size: 10px; line-height: 1.1; }
+  .bci-price { font-size: 12px; line-height: 1.15; }
+  .bci-change { font-size: 10px; line-height: 1.1; }
+  .btc-top-var-box { padding: 3px 6px; border-radius: 7px; }
+  .btc-top-variation { font-size: 10px; line-height: 1.15; }
+}
+
 /* =====================================================================
    2. FEAR & GREED INDEX
    ===================================================================== */
