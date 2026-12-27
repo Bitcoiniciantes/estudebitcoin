@@ -1599,6 +1599,34 @@
     #conversor .preev__chart-wrap--v2[data-chart-theme="light"] .preev__mfs-search-input {
       background: rgba(15, 23, 42, 0.04);
     }
+    /* Busca de ativos (somente dentro dos popovers de tela cheia) */
+    .preev__fs-search, .preev__mfs-search {
+      display: flex; align-items: center; gap: 6px; margin: 0 0 8px; min-width: 0;
+    }
+    .preev__fs-search-market, .preev__mfs-search-market {
+      flex: 0 0 auto; height: 36px; padding: 0 6px; border: 1px solid var(--grid); border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05); color: var(--chart-ink); font: 700 12px/1 system-ui, sans-serif;
+    }
+    .preev__fs-search-input {
+      flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--grid); border-radius: 8px;
+      background: rgba(255, 255, 255, 0.05); color: var(--chart-ink); font: 500 16px/1.2 system-ui, sans-serif; box-sizing: border-box;
+    }
+    .preev__mfs-search .preev__mfs-search-input { flex: 1 1 auto; min-width: 0; width: auto; }
+    .preev__fs-search-submit, .preev__mfs-search-submit {
+      flex: 0 0 auto; height: 36px; padding: 0 14px; border: 1px solid #10b981; border-radius: 8px;
+      background: rgba(16, 185, 129, 0.18); color: var(--chart-ink); font: 700 13px/1 system-ui, sans-serif; cursor: pointer;
+    }
+    .preev__fs-search-submit:disabled, .preev__mfs-search-submit:disabled { opacity: .55; cursor: default; }
+    .preev__fs-search-status, .preev__mfs-search-status {
+      margin: 0 0 8px; font: 600 12px/1.2 system-ui, sans-serif; color: var(--muted);
+    }
+    .preev__fs-search-status[hidden], .preev__mfs-search-status[hidden] { display: none; }
+    .preev__fs-search-status.is-error, .preev__mfs-search-status.is-error { color: #ff536a; }
+    #conversor .preev__container[data-chart-theme="light"] .preev__fs-search-market,
+    #conversor .preev__container[data-chart-theme="light"] .preev__fs-search-input,
+    #conversor .preev__chart-wrap--v2[data-chart-theme="light"] .preev__mfs-search-market {
+      background: rgba(15, 23, 42, 0.04);
+    }
     /* ── PÍLULA FLUTUANTE DE DESENHO SELECIONADO (BASE DO GRÁFICO) ── */
     .preev__draw-pill {
       position: absolute;
@@ -2620,6 +2648,16 @@
               </div>
             </div>
             <div id="preev-fs-popover" class="preev__fs-popover" hidden role="dialog" aria-label="Selecionar ativo">
+              <form id="preev-fs-search-form" class="preev__fs-search" novalidate>
+                <select id="preev-fs-search-market" class="preev__fs-search-market" aria-label="Mercado da busca">
+                  <option value="CRIPTO">CRIPTO</option>
+                  <option value="STOCKS">STOCKS</option>
+                  <option value="B3">B3</option>
+                </select>
+                <input id="preev-fs-search-input" class="preev__fs-search-input" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Buscar ativo na tela cheia" placeholder="Ex.: BTC, ETH, SOL">
+                <button id="preev-fs-search-submit" class="preev__fs-search-submit" type="submit">Ir</button>
+              </form>
+              <div id="preev-fs-search-status" class="preev__fs-search-status" role="status" aria-live="polite" hidden></div>
               <div id="preev-fs-grid" class="preev__fs-grid"></div>
             </div>
           </div>
@@ -2690,7 +2728,16 @@
               </button>
             </div>
             <div id="preev-mfs-popover" class="preev__mfs-popover" hidden role="dialog" aria-label="Selecionar ativo">
-              <input id="preev-mfs-search-input" class="preev__mfs-search-input" type="search" autocomplete="off" placeholder="Buscar ativo (ex.: BTC, PETR4, NVDA)">
+              <form id="preev-mfs-search-form" class="preev__mfs-search" novalidate>
+                <select id="preev-mfs-search-market" class="preev__mfs-search-market" aria-label="Mercado da busca">
+                  <option value="CRIPTO">CRIPTO</option>
+                  <option value="STOCKS">STOCKS</option>
+                  <option value="B3">B3</option>
+                </select>
+                <input id="preev-mfs-search-input" class="preev__mfs-search-input" type="search" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="Buscar ativo na tela cheia" placeholder="Ex.: BTC, ETH, SOL">
+                <button id="preev-mfs-search-submit" class="preev__mfs-search-submit" type="submit">Ir</button>
+              </form>
+              <div id="preev-mfs-search-status" class="preev__mfs-search-status" role="status" aria-live="polite" hidden></div>
               <div class="preev__mfs-popover-tabs" role="tablist" aria-label="Categoria de ativos">
                 <button type="button" role="tab" data-mfs-tab="crypto" aria-selected="true">CRIPTO</button>
                 <button type="button" role="tab" data-mfs-tab="stocks" aria-selected="false">STOCKS</button>

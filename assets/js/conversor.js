@@ -41,6 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let syncFsHeroDisplay = null;
   let syncFsRsiData = null;
   let syncMfsHeaderDisplay = null;
+  let syncSearchedQuote = null;
   let visualGeneration = -1;
   let visualHistoryRequest = null;
   let visualCandles = [];
@@ -164,6 +165,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function isExternal() {
     return !!(externalAsset);
+  }
+
+  // B3 (.SA) e Ibovespa cotam em reais.
+  function isB3Symbol(sym) {
+    return /\.SA$|^\^BVSP$/i.test(String(sym || '').trim());
   }
 
   function invalidateSelection({ ticker = true } = {}) {
@@ -400,7 +406,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!titleEl) return;
     if (externalAsset) {
       const label = externalAsset.label || externalAsset.symbol;
-      titleEl.textContent = `${label} para US Dólar`;
+      titleEl.textContent = `${label} para ${externalAsset.kind === 'stock' && isB3Symbol(externalAsset.symbol) ? 'Real Brasileiro' : 'US Dólar'}`;
       return;
     }
     const fromName = assetNames[selectLeft.value] || selectLeft.value;
@@ -412,7 +418,10 @@ document.addEventListener('DOMContentLoaded', () => {
    * Moeda usada no rodapé/tooltips: no modo externo usamos USD (stocks) ou USDT (cripto).
    */
   function displayCurrency() {
-    if (isExternal()) return externalAsset.kind === 'crypto' ? 'USDT' : 'USD';
+    if (isExternal()) {
+      if (externalAsset.kind === 'stock') return isB3Symbol(externalAsset.symbol) ? 'BRL' : 'USD';
+      return 'USDT';
+    }
     return selectRight.value;
   }
 
@@ -521,7 +530,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (titleEl) {
       if (externalAsset) {
         const label = externalAsset.label || externalAsset.symbol;
-        titleEl.textContent = `${label} para US Dólar`;
+        titleEl.textContent = `${label} para ${externalAsset.kind === 'stock' && isB3Symbol(externalAsset.symbol) ? 'Real Brasileiro' : 'US Dólar'}`;
         return;
       }
       const fromName = assetNames[selectLeft.value] || selectLeft.value;
@@ -956,6 +965,7 @@ document.addEventListener('DOMContentLoaded', () => {
         syncMfsHeaderDisplay?.();
       }
     }
+    syncSearchedQuote?.();
     drawActiveChart();
   }
 
@@ -1590,7 +1600,8 @@ document.addEventListener('DOMContentLoaded', () => {
       kind: detail.kind === 'stock' ? 'stock' : 'crypto',
       symbol: detail.kind === 'stock' ? detail.symbol : detail.symbol,
       pair: detail.pair || (detail.symbol + 'USDT'),
-      label: detail.label || detail.symbol
+      label: detail.label || detail.symbol,
+      fromFullscreenSearch: Boolean(detail.fromFullscreenSearch)
     };
     setExternalAsset(asset);
   });
@@ -1793,6 +1804,8 @@ document.addEventListener('DOMContentLoaded', () => {
     return window.BI && window.BI.normalizeSymbol ? window.BI.normalizeSymbol(rawSymbol) : rawSymbol;
   }
   function shouldRegisterSRAlert() {
+    // Ativos abertos pela busca em tela cheia nunca criam/alteram alarmes.
+    if (externalAsset && externalAsset.fromFullscreenSearch) return false;
     const cfg = getChartConfig();
     if (!cfg || cfg.invert) return false;
     if (/USDT$/i.test(cfg.symbol)) return true;
@@ -2085,6 +2098,8 @@ document.addEventListener('DOMContentLoaded', () => {
     let fsActiveTab = 'crypto';
     let lastFsHeroSymbol = '';
     const fsLiveQuotes = new Map();
+    let fsSearchAbort = null;
+    let fsSearchSeq = 0;
 
     function getCatalog() {
       return window.EstudeBitcoin?.getTickerCatalog?.() || null;
@@ -2125,7 +2140,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const changePct = typeof live.changePct === 'number' && Number.isFinite(live.changePct)
         ? live.changePct
         : item.changePct;
-      return { ...item, price, changePct };
+      const currency = live.currency && (!item.currency || item.currency === 'USDT') ? live.currency : item.currency;
+      return { ...item, price, changePct, currency };
     }
     function fsPeriodLabel(tab) {
       return tab === 'crypto' ? '24h' : 'Dia';
@@ -2243,6 +2259,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function closeFsPopover() {
       if (!fsPopover) return;
       fsPopover.hidden = true;
+      resetFsSearch();
       const catalog = getCatalog();
       if (catalog) {
         fsActiveTab = findCurrentAssetPosition(catalog).tab;
@@ -2342,6 +2359,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const targetTab = tab || fsActiveTab || 'crypto';
       fsActiveTab = targetTab;
       fsPopover.hidden = false;
+      syncSearchMarket('desktop', targetTab);
       renderFsPopover();
       const loader = window.EstudeBitcoin?.ensureTickerCategory?.(targetTab);
       if (loader && typeof loader.then === 'function') {
@@ -2429,7 +2447,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const prev = fsLiveQuotes.get(sym) || {};
       const nextPrice = typeof d.price === 'number' && Number.isFinite(d.price) && d.price > 0 ? d.price : prev.price;
       const nextPct = typeof d.changePct === 'number' && Number.isFinite(d.changePct) ? d.changePct : prev.changePct;
-      fsLiveQuotes.set(sym, { price: nextPrice, changePct: nextPct });
+      fsLiveQuotes.set(sym, { price: nextPrice, changePct: nextPct, currency: prev.currency });
       if (sym === currentCatalogSymbol()) renderFsHero();
       if (fsPopover && !fsPopover.hidden) patchFsChipInPlace(sym);
     });
@@ -2658,6 +2676,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!mfsPopover) return;
       mfsPopover.hidden = true;
       mfsAssetBtn?.setAttribute('aria-expanded', 'false');
+      resetFsSearch();
     }
 
     function renderMfsGrid() {
@@ -2763,6 +2782,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (catalog) mfsActiveTab = findCurrentAssetPosition(catalog).tab;
       if (mfsSearchInput && !focusSearch) mfsSearchInput.value = '';
       mfsPopover.hidden = false;
+      syncSearchMarket('mobile', mfsActiveTab);
       mfsAssetBtn?.setAttribute('aria-expanded', 'true');
       renderMfsGrid();
       const loader = window.EstudeBitcoin?.ensureTickerCategory?.(mfsActiveTab);
@@ -2790,6 +2810,7 @@ document.addEventListener('DOMContentLoaded', () => {
     mfsTabBtns.forEach(btn => btn.addEventListener('click', e => {
       e.stopPropagation();
       mfsActiveTab = btn.dataset.mfsTab || 'crypto';
+      syncSearchMarket('mobile', mfsActiveTab);
       if (mfsSearchInput) mfsSearchInput.value = '';
       renderMfsGrid();
       const loader = window.EstudeBitcoin?.ensureTickerCategory?.(mfsActiveTab);
@@ -2876,6 +2897,181 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!sym) return;
       patchMfsChipInPlace(sym);
     });
+
+    // ── Busca de ativos (somente tela cheia: vive dentro dos popovers) ──
+    const CANDLES_API = 'https://bitcoiniciantes-ia.bitcoiniciantes.workers.dev/api/candles';
+    const SEARCH_PLACEHOLDERS = { CRIPTO: 'Ex.: BTC, ETH, SOL', STOCKS: 'Ex.: AVGO, NVDA, AAPL', B3: 'Ex.: PETR4, VALE3, ^BVSP' };
+    const TAB_TO_MARKET = { crypto: 'CRIPTO', stocks: 'STOCKS', b3: 'B3' };
+    const searchUis = {
+      desktop: {
+        form: document.getElementById('preev-fs-search-form'),
+        market: document.getElementById('preev-fs-search-market'),
+        input: document.getElementById('preev-fs-search-input'),
+        submit: document.getElementById('preev-fs-search-submit'),
+        status: document.getElementById('preev-fs-search-status'),
+        close: () => closeFsPopover()
+      },
+      mobile: {
+        form: document.getElementById('preev-mfs-search-form'),
+        market: document.getElementById('preev-mfs-search-market'),
+        input: mfsSearchInput,
+        submit: document.getElementById('preev-mfs-search-submit'),
+        status: document.getElementById('preev-mfs-search-status'),
+        close: () => closeMfsPopover()
+      }
+    };
+    // Modelo do Termômetro 3.0 (lib/market-search.ts: normalizeMarketAsset).
+    function normalizeMarketAsset(raw, market) {
+      const cleaned = String(raw || '').trim().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase().replace(/\s+/g, '').replace(/[^A-Z0-9.\-^=]/g, '');
+      if (!cleaned) return '';
+      if (market === 'CRIPTO') return cleaned.length > 4 && cleaned.endsWith('USDT') ? cleaned.slice(0, -4) : cleaned;
+      if (market === 'B3') return cleaned === '^BVSP' || cleaned.endsWith('.SA') ? cleaned : `${cleaned}.SA`;
+      return cleaned;
+    }
+    function setSearchStatus(ui, message, isError) {
+      if (!ui.status) return;
+      ui.status.textContent = message || '';
+      ui.status.hidden = !message;
+      ui.status.classList?.toggle('is-error', Boolean(isError));
+    }
+    function syncSearchMarket(which, tab) {
+      const ui = searchUis[which];
+      if (!ui || !ui.market) return;
+      const market = TAB_TO_MARKET[tab] || 'CRIPTO';
+      ui.market.value = market;
+      if (ui.input) ui.input.placeholder = SEARCH_PLACEHOLDERS[market];
+    }
+    function resetFsSearch() {
+      fsSearchSeq++;
+      fsSearchAbort?.abort();
+      fsSearchAbort = null;
+      for (const ui of Object.values(searchUis)) {
+        setSearchStatus(ui, '', false);
+        if (ui.submit) ui.submit.disabled = false;
+        if (ui.input) ui.input.value = '';
+      }
+    }
+    function findCatalogAsset(symbol, kind) {
+      const cats = getCatalog()?.categories || {};
+      for (const tab of ['crypto', 'stocks', 'b3']) {
+        const match = (cats[tab] || []).find(item => item.kind === kind && String(item.symbol || '').toUpperCase() === symbol);
+        if (match) return match;
+      }
+      return null;
+    }
+    async function validateCryptoAsset(symbol, controller) {
+      const pair = symbol === 'USDT-BRL' ? 'USDTBRL' : `${symbol}USDT`;
+      if (!/^[A-Z0-9]{2,20}$/.test(pair)) return { ok: false };
+      const tf = timeframeParams[activeTimeframe] || timeframeParams['1D'];
+      const res = await converterFetch(`${BINANCE_VISION_BASE}/klines?symbol=${encodeURIComponent(pair)}&interval=${tf.interval}&limit=${tf.limit}`, controller);
+      if (!res.ok) return { ok: false };
+      const data = await res.json();
+      const candles = Array.isArray(data) ? data.map(row => (Array.isArray(row) ? normalizeKline(row, false) : null)).filter(Boolean) : [];
+      if (!candles.length) return { ok: false };
+      let price = candles[candles.length - 1].close;
+      let changePct = null;
+      try {
+        const t = await converterFetch(`${BINANCE_VISION_BASE}/ticker/24hr?symbol=${encodeURIComponent(pair)}`, controller);
+        if (t.ok) {
+          const d = await t.json();
+          const last = Number(d?.lastPrice);
+          const pct = Number(d?.priceChangePercent);
+          if (Number.isFinite(last) && last > 0) price = last;
+          if (Number.isFinite(pct)) changePct = pct;
+        }
+      } catch (err) {
+        if (controller.signal.aborted) throw err;
+      }
+      return { ok: true, symbol, pair, quote: { price, changePct, currency: pair === 'USDTBRL' ? 'BRL' : 'USD' } };
+    }
+    async function validateStockAsset(symbol, controller) {
+      if (!/^[A-Z0-9.\-^=]{1,20}$/.test(symbol)) return { ok: false };
+      const getCandles = async period => {
+        const res = await fetch(`${CANDLES_API}?asset=${encodeURIComponent(symbol)}&period=${period}`, { signal: controller.signal });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const candles = validCandleArray(data?.candles);
+        return candles.length ? candles : null;
+      };
+      const period = exportPeriodMap[activeTimeframe] || '1D';
+      const main = await getCandles(period);
+      if (!main) return { ok: false };
+      let daily = period === '1D' ? main : null;
+      if (!daily) {
+        try { daily = await getCandles('1D'); } catch (err) { if (controller.signal.aborted) throw err; }
+      }
+      let changePct = null;
+      if (daily && daily.length >= 2) {
+        const prev = daily[daily.length - 2].close;
+        changePct = prev > 0 ? ((daily[daily.length - 1].close - prev) / prev) * 100 : null;
+      }
+      return { ok: true, symbol, pair: null, quote: { price: main[main.length - 1].close, changePct, currency: isB3Symbol(symbol) ? 'BRL' : 'USD' } };
+    }
+    async function runFullscreenSearch(ui) {
+      if (!ui || !ui.input || !ui.market) return false;
+      const seq = ++fsSearchSeq;
+      fsSearchAbort?.abort();
+      const controller = fsSearchAbort = new AbortController();
+      const market = ui.market.value;
+      const kind = market === 'CRIPTO' ? 'crypto' : 'stock';
+      const symbol = normalizeMarketAsset(ui.input.value, market);
+      if (!symbol) {
+        setSearchStatus(ui, 'Informe um ticker.', true);
+        return false;
+      }
+      setSearchStatus(ui, 'Buscando…', false);
+      if (ui.submit) ui.submit.disabled = true;
+      try {
+        const result = kind === 'crypto' ? await validateCryptoAsset(symbol, controller) : await validateStockAsset(symbol, controller);
+        if (seq !== fsSearchSeq || controller.signal.aborted) return false;
+        if (!result.ok) {
+          setSearchStatus(ui, 'Ativo não encontrado', true);
+          return false;
+        }
+        fsLiveQuotes.set(result.symbol, result.quote);
+        const known = findCatalogAsset(result.symbol, kind);
+        const label = known?.label || (result.symbol === '^BVSP' ? 'IBOV' : result.symbol.replace(/\.SA$/, ''));
+        setExternalAsset({ kind, symbol: result.symbol, pair: result.pair, label, fromFullscreenSearch: true });
+        ui.close();
+        renderFsHero();
+        return true;
+      } catch (err) {
+        if (seq !== fsSearchSeq || controller.signal.aborted) return false;
+        console.warn('Busca em tela cheia falhou', err);
+        setSearchStatus(ui, 'Não foi possível buscar agora. Tente novamente.', true);
+        return false;
+      } finally {
+        if (seq === fsSearchSeq && ui.submit) ui.submit.disabled = false;
+      }
+    }
+    syncSearchedQuote = () => {
+      if (!externalAsset || !externalAsset.fromFullscreenSearch) return;
+      const sym = String(externalAsset.symbol || '').trim().toUpperCase();
+      const prev = fsLiveQuotes.get(sym);
+      const last = candlesHistory[candlesHistory.length - 1];
+      if (!prev || !last || !(last.close > 0)) return;
+      fsLiveQuotes.set(sym, { ...prev, price: last.close });
+    };
+    for (const ui of Object.values(searchUis)) {
+      if (!ui.form) continue;
+      ui.form.addEventListener('submit', e => {
+        e.preventDefault();
+        e.stopPropagation?.();
+        void runFullscreenSearch(ui);
+      });
+      ui.market?.addEventListener('change', () => {
+        if (ui.input) ui.input.placeholder = SEARCH_PLACEHOLDERS[ui.market.value] || SEARCH_PLACEHOLDERS.CRIPTO;
+        setSearchStatus(ui, '', false);
+      });
+      ui.input?.addEventListener('input', () => setSearchStatus(ui, '', false));
+      // Digitar nunca aciona atalhos do gráfico nem troca de ativo por teclado.
+      [ui.input, ui.market].forEach(el => {
+        ['keydown', 'keyup', 'keypress'].forEach(type => el?.addEventListener(type, e => {
+          if (e.key !== 'Escape') e.stopPropagation?.();
+        }));
+      });
+    }
 
     const enterPseudoFullscreen = () => {
       if (pseudoFullscreenActive) return;
