@@ -597,13 +597,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const name = assetNames[left] || '';
     return { ticker, name };
   }
+  // Mesmos rótulos dos botões de timeframe (1W/1Y são valores internos).
+  const FS_TIMEFRAME_LABELS = { '15M': '15M', '1H': '1H', '1D': '1D', '1W': '1S', '1M': '1M', '1Y': '1A' };
   function updateFullscreenWatermark() {
     const tickerEl = document.getElementById('preev-fs-watermark-ticker');
     const nameEl = document.getElementById('preev-fs-watermark-name');
     if (!tickerEl && !nameEl) return;
     const { ticker, name } = fullscreenWatermarkData();
+    const tfLabel = FS_TIMEFRAME_LABELS[activeTimeframe] || activeTimeframe;
     if (tickerEl) tickerEl.textContent = ticker;
-    if (nameEl) nameEl.textContent = name;
+    if (nameEl) nameEl.textContent = name ? `${name} · ${tfLabel}` : tfLabel;
   }
   function pillTicker() {
     if (!externalAsset) return selectLeft.value;
@@ -1715,6 +1718,7 @@ document.addEventListener('DOMContentLoaded', () => {
       tfBtns.forEach(btn => btn.classList.remove('active'));
       e.target.classList.add('active');
       activeTimeframe = e.target.dataset.tf;
+      updateFullscreenWatermark();
       invalidateSelection({ ticker: false });
       if (visualChart) drawActiveChart();
       yScaleManual = null;
@@ -3064,7 +3068,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if (ui.input) ui.input.placeholder = SEARCH_PLACEHOLDERS[ui.market.value] || SEARCH_PLACEHOLDERS.CRIPTO;
         setSearchStatus(ui, '', false);
       });
-      ui.input?.addEventListener('input', () => setSearchStatus(ui, '', false));
+      // Maiúsculas no valor real do campo, preservando a posição do cursor.
+      ui.input?.addEventListener('input', () => {
+        const raw = String(ui.input.value || '');
+        const upper = raw.toUpperCase();
+        if (upper !== raw) {
+          const start = ui.input.selectionStart;
+          const end = ui.input.selectionEnd;
+          ui.input.value = upper;
+          if (typeof ui.input.setSelectionRange === 'function' && start != null && end != null) {
+            try { ui.input.setSelectionRange(start, end); } catch {}
+          }
+        }
+        setSearchStatus(ui, '', false);
+      });
       // Digitar nunca aciona atalhos do gráfico nem troca de ativo por teclado.
       [ui.input, ui.market].forEach(el => {
         ['keydown', 'keyup', 'keypress'].forEach(type => el?.addEventListener(type, e => {

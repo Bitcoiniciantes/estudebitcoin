@@ -157,7 +157,8 @@ test('HTML: busca vive só dentro dos popovers de tela cheia, com select, campo 
     assert.match(html, new RegExp(`id="preev-${prefix}-search-market"[\\s\\S]*?CRIPTO[\\s\\S]*?STOCKS[\\s\\S]*?B3`));
   }
   assert.match(html, /\.preev__mfs-search-input\s*\{[^}]*font:\s*500\s+16px\//);
-  assert.match(html, /\.preev__fs-search-input\s*\{[^}]*font:\s*500\s+16px\//);
+  assert.match(html, /input\.preev__fs-search-input\s*\{\s*font:\s*500\s+13px\//, 'desktop compacto');
+  assert.match(html, /input\.preev__mfs-search-input\s*\{\s*font:\s*500\s+16px\//, 'celular 16px (anti-zoom iOS)');
 });
 
 test('normalização e busca: BTC/ETH (CRIPTO), AVGO/NVDA (STOCKS), PETR4 (B3), ^BVSP e inexistente — desktop e celular', async () => {
@@ -328,4 +329,59 @@ test('listener estudebitcoin:load-asset preserva fromFullscreenSearch quando env
   await settle();
   assert.equal(h.external().fromFullscreenSearch, true);
   assert.deepEqual(h.alarms(), before);
+});
+
+test('marca d\'água mostra "Nome · TF" com os rótulos dos botões e atualiza ao trocar timeframe/ativo', async () => {
+  const h = setup();
+  await settle();
+  const name = () => h.get('preev-fs-watermark-name').textContent;
+  assert.equal(name(), 'Bitcoin · 1D');
+  h.tf('1W'); assert.equal(name(), 'Bitcoin · 1S');
+  h.tf('1Y'); assert.equal(name(), 'Bitcoin · 1A');
+  h.tf('15M'); assert.equal(name(), 'Bitcoin · 15M');
+  h.tf('1H'); assert.equal(name(), 'Bitcoin · 1H');
+  h.tf('1M'); assert.equal(name(), 'Bitcoin · 1M');
+  h.tf('1D');
+  await h.search('desktop', 'CRIPTO', 'ETH');
+  assert.equal(name(), 'Ethereum · 1D'.replace('Ethereum', h.get('preev-fs-watermark-name').textContent.split(' · ')[0]));
+  assert.match(name(), / · 1D$/);
+  await h.search('desktop', 'STOCKS', 'AVGO');
+  assert.equal(name(), '1D', 'sem nome: só o timeframe');
+  h.tf('1W'); assert.equal(name(), '1S');
+  await h.search('mobile', 'CRIPTO', 'PEPE');
+  assert.equal(name(), '1S');
+  h.tf('1Y'); assert.equal(name(), '1A');
+  assert.equal(h.get('preev-fs-watermark-ticker').textContent, 'PEPE');
+});
+
+test('campo do ticker converte para maiúsculas no valor, preserva o cursor e mantém o placeholder', () => {
+  const h = setup();
+  for (const [id, ph] of [['preev-fs-search-input', 'Ex.: BTC, ETH, SOL'], ['preev-mfs-search-input', 'Ex.: BTC, ETH, SOL']]) {
+    const input = h.get(id);
+    input.placeholder = ph;
+    const calls = [];
+    input.setSelectionRange = (a, b) => calls.push([a, b]);
+    input.value = 'avgo';
+    input.selectionStart = 2;
+    input.selectionEnd = 2;
+    h.emit(input, 'input');
+    assert.equal(input.value, 'AVGO');
+    assert.deepEqual(calls, [[2, 2]], 'cursor preservado ao editar no meio');
+    assert.equal(input.placeholder, ph);
+    calls.length = 0;
+    h.emit(input, 'input');
+    assert.deepEqual(calls, [], 'já em maiúsculas: não mexe no cursor');
+  }
+});
+
+test('busca com sucesso fecha o painel e limpa o campo (desktop e celular)', async () => {
+  const h = setup();
+  await settle();
+  for (const [which, pop, inp] of [['desktop', 'preev-fs-popover', 'preev-fs-search-input'], ['mobile', 'preev-mfs-popover', 'preev-mfs-search-input']]) {
+    h.get(pop).hidden = false;
+    await h.search(which, 'STOCKS', 'NVDA');
+    assert.equal(h.get(pop).hidden, true, which + ': painel fechado');
+    assert.equal(h.get(inp).value, '', which + ': campo limpo');
+    assert.equal(h.status(which).hidden, true);
+  }
 });

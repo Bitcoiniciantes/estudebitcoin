@@ -1599,34 +1599,64 @@
     #conversor .preev__chart-wrap--v2[data-chart-theme="light"] .preev__mfs-search-input {
       background: rgba(15, 23, 42, 0.04);
     }
-    /* Busca de ativos (somente dentro dos popovers de tela cheia) */
-    .preev__fs-search, .preev__mfs-search {
-      display: flex; align-items: center; gap: 6px; margin: 0 0 8px; min-width: 0;
+    /* Busca de ativos: linha compacta [mercado][ticker][Ir], escopada em #conversor
+       (sobrescreve as regras globais de form/input/select de main.css). */
+    #conversor form.preev__fs-search, #conversor form.preev__mfs-search {
+      display: flex; align-items: center; flex-wrap: nowrap; gap: 6px; width: 100%; min-width: 0;
+      padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; box-sizing: border-box;
     }
-    .preev__fs-search-market, .preev__mfs-search-market {
-      flex: 0 0 auto; height: 36px; padding: 0 6px; border: 1px solid var(--grid); border-radius: 8px;
-      background: rgba(255, 255, 255, 0.05); color: var(--chart-ink); font: 700 12px/1 system-ui, sans-serif;
+    #conversor form.preev__fs-search { margin: 0 0 8px; }
+    #conversor form.preev__mfs-search { margin: 0; }
+    #conversor .preev__fs-search select.preev__fs-search-market,
+    #conversor .preev__mfs-search select.preev__mfs-search-market {
+      flex: 0 0 110px; width: 110px; min-width: 110px; max-width: 110px; height: 32px; padding: 0 8px; margin: 0;
+      border: 1px solid var(--grid); border-radius: 8px; background: rgba(255, 255, 255, 0.06);
+      color: var(--chart-ink); font: 700 12px/1 system-ui, sans-serif; box-sizing: border-box; cursor: pointer;
     }
-    .preev__fs-search-input {
-      flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 10px; border: 1px solid var(--grid); border-radius: 8px;
-      background: rgba(255, 255, 255, 0.05); color: var(--chart-ink); font: 500 16px/1.2 system-ui, sans-serif; box-sizing: border-box;
+    #conversor .preev__fs-search select option, #conversor .preev__mfs-search select option {
+      background: #101827; color: #e6edf7;
     }
-    .preev__mfs-search .preev__mfs-search-input { flex: 1 1 auto; min-width: 0; width: auto; }
-    .preev__fs-search-submit, .preev__mfs-search-submit {
-      flex: 0 0 auto; height: 36px; padding: 0 14px; border: 1px solid #10b981; border-radius: 8px;
-      background: rgba(16, 185, 129, 0.18); color: var(--chart-ink); font: 700 13px/1 system-ui, sans-serif; cursor: pointer;
+    #conversor .preev__fs-search input.preev__fs-search-input,
+    #conversor .preev__mfs-search input.preev__mfs-search-input {
+      flex: 1 1 0; width: auto; min-width: 0; height: 32px; padding: 0 10px; margin: 0;
+      border: 1px solid var(--grid); border-radius: 8px; background: rgba(255, 255, 255, 0.06);
+      color: var(--chart-ink); box-sizing: border-box;
     }
-    .preev__fs-search-submit:disabled, .preev__mfs-search-submit:disabled { opacity: .55; cursor: default; }
-    .preev__fs-search-status, .preev__mfs-search-status {
-      margin: 0 0 8px; font: 600 12px/1.2 system-ui, sans-serif; color: var(--muted);
+    #conversor .preev__fs-search input.preev__fs-search-input { font: 500 13px/1.2 system-ui, sans-serif; }
+    #conversor .preev__mfs-search input.preev__mfs-search-input { font: 500 16px/1.2 system-ui, sans-serif; }
+    #conversor .preev__fs-search input::placeholder, #conversor .preev__mfs-search input::placeholder { color: var(--muted); opacity: .85; }
+    #conversor .preev__fs-search select:focus, #conversor .preev__fs-search input:focus,
+    #conversor .preev__mfs-search select:focus, #conversor .preev__mfs-search input:focus {
+      border-color: #10b981; outline: none;
     }
-    .preev__fs-search-status[hidden], .preev__mfs-search-status[hidden] { display: none; }
-    .preev__fs-search-status.is-error, .preev__mfs-search-status.is-error { color: #ff536a; }
-    #conversor .preev__container[data-chart-theme="light"] .preev__fs-search-market,
-    #conversor .preev__container[data-chart-theme="light"] .preev__fs-search-input,
-    #conversor .preev__chart-wrap--v2[data-chart-theme="light"] .preev__mfs-search-market {
+    #conversor .preev__fs-search button.preev__fs-search-submit,
+    #conversor .preev__mfs-search button.preev__mfs-search-submit {
+      flex: 0 0 auto; width: auto; height: 32px; padding: 0 14px; margin: 0; white-space: nowrap; box-sizing: border-box;
+      border: 1px solid #10b981; border-radius: 8px; background: rgba(16, 185, 129, 0.18);
+      color: var(--chart-ink); font: 700 12.5px/1 system-ui, sans-serif; cursor: pointer;
+    }
+    #conversor .preev__fs-search button:disabled, #conversor .preev__mfs-search button:disabled { opacity: .55; cursor: default; }
+    #conversor [data-chart-theme="light"] .preev__fs-search select.preev__fs-search-market,
+    #conversor [data-chart-theme="light"] .preev__fs-search input.preev__fs-search-input,
+    #conversor [data-chart-theme="light"] .preev__mfs-search select.preev__mfs-search-market,
+    #conversor [data-chart-theme="light"] .preev__mfs-search input.preev__mfs-search-input {
       background: rgba(15, 23, 42, 0.04);
     }
+    #conversor [data-chart-theme="light"] .preev__fs-search select option,
+    #conversor [data-chart-theme="light"] .preev__mfs-search select option { background: #fff; color: #0f172a; }
+    #conversor [data-chart-theme="light"] .preev__fs-search button.preev__fs-search-submit,
+    #conversor [data-chart-theme="light"] .preev__mfs-search button.preev__mfs-search-submit {
+      border-color: #059669; background: rgba(16, 185, 129, 0.14); color: #065f46;
+    }
+    .preev__fs-search-status, .preev__mfs-search-status {
+      font: 600 12px/1.2 system-ui, sans-serif; color: var(--muted);
+    }
+    .preev__fs-search-status { margin: 0 0 8px; }
+    .preev__mfs-search-status { margin: 0; }
+    .preev__fs-search-status[hidden], .preev__mfs-search-status[hidden] { display: none; }
+    .preev__fs-search-status.is-error, .preev__mfs-search-status.is-error { color: #ff536a; }
+    #conversor [data-chart-theme="light"] .preev__fs-search-status.is-error,
+    #conversor [data-chart-theme="light"] .preev__mfs-search-status.is-error { color: #d92644; }
     /* ── PÍLULA FLUTUANTE DE DESENHO SELECIONADO (BASE DO GRÁFICO) ── */
     .preev__draw-pill {
       position: absolute;
