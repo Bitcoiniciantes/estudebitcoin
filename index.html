@@ -673,7 +673,7 @@
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-popover {
       position:absolute; top:calc(100% + 8px); left:50%; transform:translateX(-50%);
-      width:min(calc(100vw - 28px), 940px); max-height:min(62vh, 460px);
+      width:min(calc(100vw - 28px), 980px); max-height:min(62vh, 460px);
       overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
       padding:10px; border-radius:12px; border:1px solid var(--grid);
       background:rgba(16,24,39,.97); color:var(--chart-ink);
@@ -687,11 +687,11 @@
       background:rgba(255,255,255,.98); box-shadow:0 16px 38px rgba(15,23,42,.18);
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-grid {
-      display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:6px;
+      display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:6px;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip {
       display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
-      padding:7px 6px; border-radius:8px; border:1px solid var(--grid); cursor:pointer;
+      padding:7px 4px; border-radius:8px; border:1px solid var(--grid); cursor:pointer;
       background:rgba(255,255,255,.03); color:var(--chart-ink); text-align:center;
       transition:border-color .15s, background .15s, box-shadow .15s; min-width:0;
     }
@@ -706,25 +706,19 @@
       box-shadow:0 0 0 1px rgba(16,185,129,.2);
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-head {
-      display:inline-flex; align-items:center; justify-content:center; gap:5px; max-width:100%; min-width:0;
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-icon {
-      width:16px; height:16px; flex:0 0 16px; font-size:9.5px;
-    }
-    #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-icon.preev__fs-icon--btc {
-      font-size:10.5px;
+      display:inline-flex; align-items:center; justify-content:center; gap:0; width:100%; max-width:100%; min-width:0;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-sym {
-      font:700 11px/1.15 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
+      font:700 11px/1.15 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:clip; max-width:100%; text-align:center;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-price {
       font:600 10.5px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums;
       color:var(--chart-ink); opacity:.88;
-      white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%;
+      white-space:nowrap; overflow:hidden; text-overflow:clip; max-width:100%; text-align:center;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-pct {
-      font:700 10px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums;
-      color:var(--muted); white-space:nowrap;
+      font:700 15px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums;
+      color:var(--muted); white-space:nowrap; text-align:center;
     }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-pct.up { color:var(--up); }
     #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-chip-pct.down { color:var(--down); }
@@ -735,8 +729,10 @@
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__theme-toggle:not([hidden]) {
         margin-inline-end:auto;
       }
+    }
+    @media (max-width: 960px) {
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-grid {
-        grid-template-columns:repeat(4, minmax(0, 1fr));
+        grid-template-columns:repeat(6, minmax(0, 1fr));
       }
     }
     @media (max-width: 768px) {
@@ -768,6 +764,11 @@
         left:0; right:0; transform:none; width:100%; max-height:55vh;
       }
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-grid {
+        grid-template-columns:repeat(4, minmax(0, 1fr));
+      }
+    }
+    @media (max-width: 520px) {
+      #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-grid {
         grid-template-columns:repeat(3, minmax(0, 1fr));
       }
     }
@@ -778,6 +779,8 @@
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-hero-period {
         font-size:13.5px;
       }
+    }
+    @media (max-width: 390px) {
       #conversor .preev__container:is(:fullscreen, :-webkit-full-screen, [data-fs-mode="native"]) .preev__fs-grid {
         grid-template-columns:repeat(2, minmax(0, 1fr));
       }
@@ -1758,12 +1761,12 @@
     }
     .preev__mfs-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
       gap: 6px;
     }
     .preev__mfs-grid .preev__fs-chip {
       display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px;
-      padding:7px 6px; border-radius:8px; border:1px solid var(--grid); cursor:pointer;
+      padding:7px 4px; border-radius:8px; border:1px solid var(--grid); cursor:pointer;
       background:rgba(255,255,255,.03); color:var(--chart-ink); text-align:center; min-width:0;
     }
     #conversor .preev__chart-wrap--v2[data-chart-theme="light"] .preev__mfs-grid .preev__fs-chip {
@@ -1774,17 +1777,11 @@
       box-shadow:0 0 0 1px rgba(16,185,129,.2);
     }
     .preev__mfs-grid .preev__fs-chip-head {
-      display:inline-flex; align-items:center; justify-content:center; gap:5px; max-width:100%; min-width:0;
+      display:inline-flex; align-items:center; justify-content:center; gap:0; width:100%; max-width:100%; min-width:0;
     }
-    .preev__mfs-grid .preev__fs-chip-icon {
-      display:inline-flex; align-items:center; justify-content:center; border-radius:50%;
-      width:16px; height:16px; flex:0 0 16px; font:800 9.5px/1 system-ui,sans-serif;
-      background:rgba(134,175,255,.16); color:var(--chart-ink);
-    }
-    .preev__mfs-grid .preev__fs-icon--btc { background:#F7931A; color:#fff; font-size:10.5px; }
-    .preev__mfs-grid .preev__fs-chip-sym { font:700 11px/1.15 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
-    .preev__mfs-grid .preev__fs-chip-price { font:600 10.5px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--chart-ink); opacity:.88; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
-    .preev__mfs-grid .preev__fs-chip-pct { font:700 10px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--muted); white-space:nowrap; }
+    .preev__mfs-grid .preev__fs-chip-sym { font:700 11px/1.15 system-ui,sans-serif; white-space:nowrap; overflow:hidden; text-overflow:clip; max-width:100%; text-align:center; }
+    .preev__mfs-grid .preev__fs-chip-price { font:600 10.5px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums; color:var(--chart-ink); opacity:.88; white-space:nowrap; overflow:hidden; text-overflow:clip; max-width:100%; text-align:center; }
+    .preev__mfs-grid .preev__fs-chip-pct { font:700 15px/1.15 ui-monospace,SFMono-Regular,Consolas,monospace; font-variant-numeric:tabular-nums; color:var(--muted); white-space:nowrap; text-align:center; }
     .preev__mfs-grid .preev__fs-chip-pct.up { color:var(--up); }
     .preev__mfs-grid .preev__fs-chip-pct.down { color:var(--down); }
 
