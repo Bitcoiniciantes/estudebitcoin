@@ -10,7 +10,7 @@
     ["PAXG", "PAXGUSDT", "USD"],
     ["USDT-BRL", "USDTBRL", "BRL"],
   ];
-  var STOCKS = ["^GSPC", "^NDX", "SI=F", "HG=F", "BZ=F", "URNM", "GC=F", "USAR", "ANT", "QBTS", "NVDA", "AMD", "GOOGL", "META", "AAPL", "SNDK", "GLW", "MSTR", "BE", "MP", "RIO", "MRNA", "SPCX", "TSLA"];
+  var STOCKS = ["^GSPC", "^NDX", "SI=F", "HG=F", "BZ=F", "URNM", "GC=F", "USAR", "ANT", "QBTS", "NVDA", "AMD", "GOOGL", "META", "AAPL", "SNDK", "AVGO", "MSTR", "BE", "MP", "RIO", "MRNA", "SPCX", "TSLA"];
   var CRYPTO_NAMES = {
     BTC: "Bitcoin",
     ETH: "Ethereum",
@@ -27,7 +27,7 @@
     "HG=F": "COBRE",
     "URNM": "URÂNIO ETF",
     "SPCX": "SPACEX",
-    "GLW": "CORNING",
+    "AVGO": "BROADCOM",
     "ANT": "ANTHROPIC",
     "BZ=F": "BRENT",
     "^NDX": "NASDAQ 100",

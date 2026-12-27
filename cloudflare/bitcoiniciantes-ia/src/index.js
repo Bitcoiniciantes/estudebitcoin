@@ -243,7 +243,7 @@ const NEWS_QUERIES = {
   ANT: "Anthropic ANT ações",
   BE: "Bloom Energy BE ações",
   MP: "MP Materials ações",
-  GLW: "Corning GLW ações",
+  AVGO: "Broadcom AVGO ações",
   SNDK: "SanDisk SNDK ações",
   RIO: "Rio Tinto RIO ações",
   MRNA: "Moderna MRNA ações",
@@ -272,7 +272,7 @@ const BING_QUERIES = {
   ANT: "Anthropic ANT stock news",
   BE: "Bloom Energy BE stock news",
   MP: "MP Materials stock news",
-  GLW: "Corning GLW stock news",
+  AVGO: "Broadcom AVGO stock news",
   SNDK: "SanDisk SNDK stock news",
   RIO: "Rio Tinto RIO stock news",
   MRNA: "Moderna MRNA stock news",
@@ -291,7 +291,7 @@ const BING_QUERIES = {
 
 const SEC_TICKERS = new Set([
   "MSTR", "NVDA", "AMD", "TSLA", "GOOGL", "META", "AAPL", "QBTS", "ANT",
-  "SNDK", "GLW", "BE", "MP", "RIO", "MRNA", "SPCX",
+  "SNDK", "AVGO", "BE", "MP", "RIO", "MRNA", "SPCX",
 ]);
 const SEC_FORMS = new Set(["8-K", "10-Q", "10-K", "20-F", "40-F", "6-K"]);
 const SEC_USER_AGENT = "Bitcoiniciantes/1.0 (contato: joelhamad@yahoo.com.br)";
@@ -413,7 +413,7 @@ const NEWS_PATTERNS = {
   ANT: /\b(?:anthropic|ant)\b/i,
   BE: /\b(?:bloom energy|\bbe\b)\b/i,
   MP: /\b(?:mp materials|mp)\b/i,
-  GLW: /\b(?:corning|glw)\b/i,
+  AVGO: /\b(?:broadcom|avgo)\b/i,
   SNDK: /\b(?:sandisk|sndk)\b/i,
   RIO: /\b(?:rio tinto|\brio\b)\b/i,
   MRNA: /\b(?:moderna|mrna)\b/i,
@@ -497,7 +497,7 @@ async function fetchAssetNewsItems(asset) {
   const googleUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${newsQuery(symbol)} when:7d`)}&hl=pt-BR&gl=BR&ceid=BR:pt-419`;
   const fallbackQueries = {
     BTC: "Bitcoin cryptocurrency", ETH: "Ethereum cryptocurrency", SOL: "Solana cryptocurrency", LINK: "Chainlink cryptocurrency", AVAX: "Avalanche AVAX cryptocurrency", POL: "Polygon POL cryptocurrency", PAXG: "gold market", MSTR: "Strategy MSTR Bitcoin",
-    QBTS: "D-Wave Quantum QBTS ações", ANT: "Anthropic ANT ações", BE: "Bloom Energy BE stock", MP: "MP Materials ações", GLW: "Corning GLW ações", SNDK: "SanDisk SNDK ações", RIO: "Rio Tinto RIO ações", MRNA: "Moderna MRNA ações", SPCX: "SPCX ações",
+    QBTS: "D-Wave Quantum QBTS ações", ANT: "Anthropic ANT ações", BE: "Bloom Energy BE stock", MP: "MP Materials ações", AVGO: "Broadcom AVGO ações", SNDK: "SanDisk SNDK ações", RIO: "Rio Tinto RIO ações", MRNA: "Moderna MRNA ações", SPCX: "SPCX ações",
     NVDA: "Nvidia stock", AMD: "AMD stock", TSLA: "Tesla stock", GOOGL: "Google Alphabet stock", META: "Meta stock", AAPL: "Apple stock", PRATA: "silver market price", COBRE: "copper market price", URANIO: "uranium market price",
   };
   const globalGoogleUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(`${fallbackQueries[symbol] || symbol} when:7d`)}&hl=en-US&gl=US&ceid=US:en`;
